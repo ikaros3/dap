@@ -864,11 +864,16 @@ mark.n-hit{background:var(--key-soft);color:inherit;border-radius:2px;padding:0 
 /* 형광펜 — 바탕은 반투명이라 원본의 빨강·파랑 글자색이 그대로 보인다. 가리기에는 같은 계열의 진한 색 */
 :root{--hl-y:rgba(255,212,0,.42);--hl-g:rgba(52,199,110,.30);--hl-r:rgba(255,92,128,.30);
   --hl-y-solid:#F2C400;--hl-g-solid:#3FB873;--hl-r-solid:#F0668A}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--hl-y:rgba(255,212,0,.28);--hl-g:rgba(60,210,120,.26);--hl-r:rgba(255,100,135,.28);
-  --hl-y-solid:#A88A10;--hl-g-solid:#2C8A55;--hl-r-solid:#B04A68}}
-:root[data-theme="dark"]{--hl-y:rgba(255,212,0,.28);--hl-g:rgba(60,210,120,.26);--hl-r:rgba(255,100,135,.28);
-  --hl-y-solid:#A88A10;--hl-g-solid:#2C8A55;--hl-r-solid:#B04A68}
-mark.hl{color:inherit;border-radius:2px;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--hl-y:#F7D94C;--hl-g:#86DDA6;--hl-r:#FFABBD;
+  --hl-y-solid:#A88A10;--hl-g-solid:#2C8A55;--hl-r-solid:#B04A68;--hl-y-sw:#F7D94C;--hl-g-sw:#86DDA6;--hl-r-sw:#FFABBD;
+  --hl-ink:#13203A;--hl-ink-r:#A30D08;--hl-ink-b:#1532B8;--hl-ink-g:#0B5426}}
+:root[data-theme="dark"]{--hl-y:#F7D94C;--hl-g:#86DDA6;--hl-r:#FFABBD;
+  --hl-y-solid:#A88A10;--hl-g-solid:#2C8A55;--hl-r-solid:#B04A68;--hl-y-sw:#F7D94C;--hl-g-sw:#86DDA6;--hl-r-sw:#FFABBD;
+  --hl-ink:#13203A;--hl-ink-r:#A30D08;--hl-ink-b:#1532B8;--hl-ink-g:#0B5426}
+/* 어두운 화면은 반투명으로 칠하면 바탕과 섞여 탁해진다 — 밝은 색을 그대로 칠하고 글자를 어둡게, 원본의 빨강·파랑·초록도 진한 색으로(--hl-ink*).
+   밝은 화면에는 --hl-ink* 가 없어 글자색이 그대로다 */
+.n-red{--hl-ink:var(--hl-ink-r)} .n-blue{--hl-ink:var(--hl-ink-b)} .n-green{--hl-ink:var(--hl-ink-g)}
+mark.hl{color:var(--hl-ink,inherit);border-radius:2px;cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .hl-y{background:var(--hl-y)} .hl-g{background:var(--hl-g)} .hl-r{background:var(--hl-r)}
 .hl-hide mark.hl:not(.show){color:transparent}
 .hl-hide mark.hl-y:not(.show){background:var(--hl-y-solid)}
@@ -879,7 +884,7 @@ mark.hl.n-flash{animation:hlflash 1.8s ease}
 .hl-memo{color:var(--accent);font-size:.72em;margin:0 1px;cursor:pointer}
 .hl-only .hl-off{display:none}
 .hl-sw{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none;vertical-align:-1px}
-.hl-sw.hl-y{background:var(--hl-y-solid)} .hl-sw.hl-g{background:var(--hl-g-solid)} .hl-sw.hl-r{background:var(--hl-r-solid)}
+.hl-sw.hl-y{background:var(--hl-y-sw,var(--hl-y-solid))} .hl-sw.hl-g{background:var(--hl-g-sw,var(--hl-g-solid))} .hl-sw.hl-r{background:var(--hl-r-sw,var(--hl-r-solid))}
 .hl-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 24px}
 .hl-tip{flex:1;min-width:200px;font-size:calc(14px * var(--fs));color:var(--muted)}
 .hl-tip b{color:var(--ink-2);font-weight:600}
@@ -898,7 +903,7 @@ mark.hl.n-flash{animation:hlflash 1.8s ease}
 .hl-lost{margin-bottom:12px;padding:10px 14px;border:1px dashed var(--line-strong);border-radius:var(--radius);display:flex;flex-direction:column;gap:6px;font-size:calc(13px * var(--fs))}
 .hl-lost-row{display:flex;align-items:center;gap:8px}
 .hl-lost-row > span{flex:1;min-width:0}
-.nt-hl{margin-left:auto;flex:none;font-size:calc(12px * var(--fs));line-height:1.6;padding:0 7px;border-radius:99px;color:var(--ink-2);background:var(--hl-y)}
+.nt-hl{margin-left:auto;flex:none;font-size:calc(12px * var(--fs));line-height:1.6;padding:0 7px;border-radius:99px;color:var(--hl-ink,var(--ink-2));background:var(--hl-y)}
 .nt-hl + .nt-ok{margin-left:4px !important}
 .hl-filter{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
 .hl-filter .chip{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
