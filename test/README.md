@@ -20,6 +20,7 @@ node test/pack-format.js 3  # 과목 3 팩만
 | `loader-scope.js` | 로더 script 를 혼자 돌려 앱 스코프 함수를 부르지 않는지 |
 | `pack-format.js` | 보기 4개·정답 인덱스·출처 표기·정답 쏠림·문두 중복 |
 | `session-resume.js` | 이어풀기 키 처리, `isSeqKey`, 이전 답 복원 |
+| `quiz-map.js` | 문항 지도가 지금 푸는 단위(블록·모의고사·20문항씩)만 보여 주는지, 문항 번호 |
 | `quiz-answer-target.js` | 답이 화면에 있는 문항에 기록되는가 |
 | `regrade.js` | 정답을 바로잡은 뒤 응시 점수·과목별 집계·오답노트가 다시 맞춰지는가 |
 | `wipe.js` | 전체 초기화가 로컬과 Gist를 모두 비우는가 |

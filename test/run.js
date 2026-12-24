@@ -14,6 +14,7 @@ const SUITES = [
   ['세션 이어풀기',            'test/session-resume.js'],
   ['두 탭·저장',               'test/store-tabs.js'],
   ['판정·이력·섞기',           'test/exam-rules.js'],
+  ['문항 지도',                'test/quiz-map.js'],
   ['답이 기록되는 문항',       'test/quiz-answer-target.js'],
   ['정답 정정 재채점',         'test/regrade.js'],
   ['전체 초기화',              'test/wipe.js'],

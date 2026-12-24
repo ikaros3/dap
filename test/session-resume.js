@@ -9,6 +9,7 @@ const ctx = {
   console, Date,
   S: { sessions: {}, stats: {} },
   DAP: { id: 'core' },
+  QMAP: {},
   st: id => ctx.S.stats[id] || null,
   go: () => { ctx.went = true; },
   touch: () => {}, save: () => {}, toast: () => {}, session: null,
@@ -26,6 +27,7 @@ const parts = [
   ['resumeSession', /function resumeSession\(fullKey, fromHistory\)\{[\s\S]*?\n\}/],
   ['solvedCount',   /function solvedCount\(s\)\{[\s\S]*?\n\}/],
   ['firstUnsolved', /function firstUnsolved\(s\)\{[\s\S]*?\n\}/],
+  ['qNo',           /function qNo\(s, i\)\{[\s\S]*?\n\}/],
   ['hydrate',       /function hydrate\(s\)\{[\s\S]*?\n\}/],
 ];
 parts.forEach(([n, re]) => vm.runInContext(grab(n, re), ctx));
