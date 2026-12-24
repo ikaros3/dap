@@ -29,7 +29,9 @@ function makeDevice(name) {
     sync: { token: 't', gistId: 'g', last: 0, auto: true, base: 0, baseBy: '', dirty: false, wid: 'W' + (++wids) },
     localStorage: { setItem: () => {}, removeItem: () => {} },
     clearTimeout: () => {}, toast: m => ctx.msgs.push(m), render: () => {}, go: () => {},
-    syncStatus: () => {}, syncSchedule: () => {}, applyTypography: () => {}, saveSync: () => {}, syncOn: () => true,
+    syncStatus: () => {}, syncSchedule: () => {}, applyTypography: () => {}, applyTheme: () => {}, refreshView: () => {},
+    writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
+    saveSync: () => {}, syncOn: () => true,
     liveSessions: () => [], overall: () => ({ seen: 0 }), wrongIds: () => [], bookmarkIds: () => [],
     fmtDate: () => '', firstUnsolved: () => 0, msgs: [],
     /* 읽기와 쓰기를 따로 세워 "동시에 올리는" 상황을 만든다 */

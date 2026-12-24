@@ -23,6 +23,8 @@ function makeCtx() {
     dirty: 0, store: {},
     localStorage: { setItem: (k, v) => { ctx.store[k] = v; } },
     markDirty: () => { ctx.dirty++; },
+    writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
+    syncSchedule: () => {},
     examBank: e => e.bank || 'main',
     examIds: e => e.ids,
     S: {

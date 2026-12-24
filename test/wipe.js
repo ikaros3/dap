@@ -21,6 +21,7 @@ const ctx = {
   localStorage: { removeItem: k => calls.push('removeItem:' + k),
                   setItem: (k, v) => { calls.push('setItem:' + k); ctx.stored = v; } },
   clearTimeout: () => calls.push('clearTimeout'),
+  writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
   go: v => calls.push('go:' + v),
   toast: m => calls.push('toast:' + m),
   render: () => calls.push('render'),

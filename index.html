@@ -215,7 +215,7 @@ a{color:var(--accent)}
 .meter-row:last-child{border-bottom:none}
 .meter-row:hover{background:var(--surface-2)}
 .meter-track{height:6px;border-radius:99px;background:var(--line);overflow:hidden}
-.meter-fill{height:100%;border-radius:99px;background:var(--accent)}
+.meter-fill{display:block;height:100%;border-radius:99px;background:var(--accent)}
 .meter-fill.low{background:var(--bad)} .meter-fill.mid{background:var(--key)}
 .pie-leg{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:calc(13.5px * var(--fs))}
 .pie-leg:last-child{border-bottom:none}
@@ -364,11 +364,18 @@ table.tbl tbody tr:hover{background:var(--surface-2)}
 
 /* filters / inputs */
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-input[type=text],input[type=number],select{
+input[type=text],input[type=password],input[type=number],select{
   font:inherit;font-size:calc(13.5px * var(--fs));padding:7px 11px;border-radius:8px;border:1px solid var(--line);
   background:var(--surface);color:var(--ink);min-width:0;
 }
-input[type=text]{min-width:220px}
+input[type=text],input[type=password]{min-width:min(220px,100%)}
+/* 고르기 창 (ask) */
+.ask{border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);padding:22px;width:min(460px,calc(100vw - 32px))}
+.ask::backdrop{background:rgba(10,16,30,.5)}
+.ask h2{font-size:calc(17px * var(--fs));margin:0 0 10px}
+.ask-b p{margin:0 0 8px}
+.ask-f{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.qcard{scroll-margin-top:72px}
 input:focus,select:focus{outline:2px solid var(--accent);outline-offset:0;border-color:var(--accent)}
 label.field{display:flex;flex-direction:column;gap:5px;font-size:calc(12.5px * var(--fs));color:var(--muted)}
 
@@ -986,7 +993,7 @@ function loadSeq(list, onEach, done, no){
 
 var HINT =
   "확인할 것\n" +
-  "  1. dap.html 과 같은 폴더에 data 폴더가 있는지\n" +
+  "  1. index.html 과 같은 폴더에 data 폴더가 있는지\n" +
   "  2. data/manifest.js 의 files 목록에 적힌 파일이 실제로 있는지\n" +
   "  3. 파일 이름의 대소문자가 정확한지\n" +
   "  4. 브라우저 콘솔(F12)에 구문 오류가 찍혀 있는지";
@@ -1183,7 +1190,7 @@ function boot(){
       window.addEventListener("load", boot, { once:true });
       return;
     }
-    fail("앱 스크립트가 로드되지 않았습니다.", "dap.html 이 손상되었을 수 있습니다.");
+    fail("앱 스크립트가 로드되지 않았습니다.", "index.html 이 손상되었을 수 있습니다.");
     return;
   }
   try{
@@ -1248,6 +1255,7 @@ var BOX_DAYS = [0, 1, 2, 4, 8, 16, 35];
 var KEY = "dap750:v1";
 
 /* ─────────── 저장소 ─────────── */
+var stored = null;      /* 이 탭이 마지막으로 읽거나 쓴 저장본. 저장소의 것이 이것과 다르면 다른 탭이 고친 것이다 */
 var S = load();
 function blank(){
   return { stats:{}, bookmarks:{}, wrong:{}, exams:[], sessions:{}, epoch:0, rev:0, by:"",
@@ -1294,7 +1302,7 @@ function normalize(o){
 }
 function load(){
   try{
-    var raw = localStorage.getItem(KEY);
+    var raw = stored = localStorage.getItem(KEY);
     if(!raw) return blank();
     return normalize(JSON.parse(raw));
   }catch(e){ return blank(); }
@@ -1313,7 +1321,7 @@ function load(){
     if(!cur || (old.ts||0) > (cur.ts||0)){ old.key = nkey; S.sessions[nkey] = old; }
     moved++;
   });
-  if(moved) try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  if(moved) writeState();
 })();
 /* 블록 크기를 바꾸면 예전 경계로 만들어진 블록 세션(ch1:b25 처럼)은 지금 화면의
    어느 블록과도 맞지 않는다. 이어풀기 목록에 유령으로 남으므로 지운다.
@@ -1330,7 +1338,7 @@ function load(){
     if(+m[2] % bs === 0) return;
     delete S.sessions[k]; dropped++;
   });
-  if(dropped) try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  if(dropped) writeState();
 })();
 
 /* 응시 이력은 묶음마다 따로 봐야 한다. 세트 번호도 문항도 묶음이 다르면 남의
@@ -1360,10 +1368,89 @@ function stampExamBanks(){
       if(b){ e.bank = b; n++; return; }
     }
   });
-  if(n) try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  if(n) writeState();
   return n;
 }
 stampExamBanks();
+
+/* 저장소에 쓴다. 이 탭이 마지막으로 본 것과 저장소의 것이 다르면 그 사이 다른 탭이 고친 것이므로
+   먼저 합친다 — 그러지 않으면 저쪽에서 푼 문항이 이쪽 저장에 덮여 사라진다.
+   force 는 전체 초기화처럼 합치면 안 될 때만. 공간이 모자라 못 쓰면 조용히 넘기지 않고 알린다. */
+var writeFailAt = 0, wroteAt = 0;
+function writeState(force){
+  try{
+    var cur = localStorage.getItem(KEY);
+    if(!force && cur && stored !== null && cur !== stored) takeStored(cur, true);
+    var raw = JSON.stringify(S);
+    localStorage.setItem(KEY, raw); stored = raw; wroteAt = Date.now();
+    return true;
+  }catch(e){
+    if(Date.now() - writeFailAt > 30000){
+      writeFailAt = Date.now();
+      setTimeout(function(){ toast("이 브라우저에 기록을 저장하지 못했습니다 · 설정에서 진도 파일로 저장해 두세요", 6000); }, 0);
+    }
+    return false;
+  }
+}
+/* 다른 탭이 저장한 것을 이 탭에 들인다. 이 탭에 아직 저장하지 않은 변경이 있으면 합치고, 없으면 그대로 바꾼다
+   — 합치기는 합집합이라 저쪽에서 지운 것이 되살아날 수 있어, 갈라졌을 때만 쓴다. 풀고 있는 세션은 이쪽 것을 지킨다. */
+function takeStored(raw, pending){
+  var inc;
+  try{ inc = normalize(JSON.parse(raw)); }catch(e){ return false; }
+  var live = session, wiped = (inc.epoch||0) > (S.epoch||0), own = (inc.rev||0) === (S.rev||0);
+  if(pending){
+    var rev = Math.max(S.rev||0, inc.rev||0), by = (inc.rev||0) >= (S.rev||0) ? inc.by : S.by;
+    S = mergeState(S, inc); S.rev = rev; S.by = by;
+  }else S = inc;
+  stored = raw;
+  if(live && live.key){
+    if(wiped) session = null;                       /* 저쪽에서 전체 초기화했다 */
+    else S.sessions[live.key] = live;
+  }
+  /* 판 번호가 그대로면 아직 올리지 않은 변경이다. 이 탭도 그것을 "올릴 것"으로 알아야 받아오기에 지워지지 않는다 */
+  if(typeof sync !== "undefined"){
+    var d = sync.dirty; sync = loadSync();
+    if(own || pending || d) sync.dirty = true;
+    changeSeq++;
+  }
+  return true;
+}
+/* 풀이 기록이 같은가. 화면 설정과 풀던 위치는 탭마다 다를 수 있어 보지 않는다 */
+function sameRecords(a, b){
+  function flat(o){
+    return JSON.stringify(["stats", "wrong", "bookmarks", "notesRead", "hl", "dmWork"].map(function(k){
+      var m = o[k] || {};
+      return Object.keys(m).sort().map(function(id){ var v = m[id]; return [id, v && (v.last || v.u) || v, v && v.right, v && v.wrong]; });
+    }).concat([(o.exams || []).map(function(e){ return e.id; }).sort()]));
+  }
+  return flat(a) === flat(b);
+}
+window.addEventListener("storage", function(e){
+  if(e.key === SYNC_KEY && e.newValue){
+    var d = sync.dirty; sync = loadSync(); if(d && saveT) sync.dirty = true;
+    return;
+  }
+  if(e.key !== KEY || !e.newValue || e.newValue === stored) return;
+  /* 두 탭이 거의 같은 순간에 쓰면 서로의 것을 못 본 채 쓰고, 알림은 엇갈려 온다. 방금 쓴 탭은 받은 것으로
+     바꾸지 않고 합친 뒤, 저쪽에 없는 것이 있으면 다시 써 둔다. 양쪽 내용이 같아지면 멈춘다. */
+  var had = !!session, near = Date.now() - wroteAt < 3000;
+  if(!takeStored(e.newValue, !!saveT || near)) return;
+  if(near && !saveT && !sameRecords(S, JSON.parse(e.newValue))) save();
+  applyTheme(); applyTypography();
+  if(had && !session) go("dash"); else refreshView();
+});
+/* 밖(동기화 · 다른 탭)에서 기록이 들어왔을 때 지금 화면을 다시 그린다. 풀이 중이거나 글을 쓰는 중이면
+   건드리지 않는다 — 다시 그리면 커서와 쓰던 글이 사라진다. 다음에 화면을 옮길 때 반영된다. */
+function isTyping(){
+  var a = document.activeElement;
+  return !!(a && (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable ||
+                  (a.tagName === "INPUT" && !/^(checkbox|radio|range|button|file)$/.test(a.type))));
+}
+function refreshView(){
+  if(view.name === "quiz") return;
+  if(isTyping()){ renderRail(); return; }
+  render();
+}
 
 var saveT=null;
 function save(){
@@ -1371,7 +1458,7 @@ function save(){
   if(saveT) clearTimeout(saveT);
   markDirty();
   saveT = setTimeout(function(){
-    try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+    writeState(); saveT = null;
     syncSchedule();
   }, 140);
 }
@@ -1436,7 +1523,7 @@ function rich(s){
       if(m){
         flush(); i++;
         var src = (window.DAP_IMG || {})[m[1]];
-        out += src ? '<span class="rx-fig"><img class="rx-img" src="'+src+'" alt="그림" data-act="imgzoom"></span>'
+        out += src ? '<span class="rx-fig"><img class="rx-img" src="'+esc(src)+'" alt="그림" data-act="imgzoom"></span>'
                    : '<span class="rx-p note">[그림을 찾을 수 없습니다 · '+esc(m[1])+']</span>';
       }else if(L === ":::"){
         flush(); i++;
@@ -1513,12 +1600,28 @@ function fmtDate(ts){
   return d.getFullYear()+"."+("0"+(d.getMonth()+1)).slice(-2)+"."+("0"+d.getDate()).slice(-2)
     +" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
 }
-function toast(msg){
+function toast(msg, ms){
   var t = $("#toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, 1900);
+  clearTimeout(t._t); t._t = setTimeout(function(){ t.classList.remove("show"); }, ms || Math.max(1900, msg.length * 60));
+}
+/* 고를 것이 셋 이상일 때 쓰는 창. btns = [{ v:값, t:글, c:단추 모양 }]. Esc 나 바깥은 null(취소) */
+function ask(title, body, btns, cb){
+  var d = document.createElement("dialog");
+  d.className = "ask"; d.setAttribute("aria-labelledby", "askT");
+  d.innerHTML = '<h2 id="askT">'+esc(title)+'</h2><div class="ask-b">'+body+'</div><div class="ask-f">'+
+    btns.map(function(b){ return '<button class="btn '+(b.c||"")+'" data-v="'+esc(b.v)+'">'+esc(b.t)+'</button>'; }).join("")+'</div>';
+  var out = null;
+  d.addEventListener("click", function(e){
+    var b = e.target.closest("[data-v]");
+    if(b){ out = b.getAttribute("data-v"); d.close(); }
+    else if(e.target === d) d.close();
+  });
+  d.addEventListener("close", function(){ d.remove(); cb(out || null); });
+  document.body.appendChild(d); d.showModal();
 }
 function shuffle(a, seed){
-  var arr = a.slice(), s = seed || Date.now();
+  /* 씨앗은 부를 때마다 다르다. 시각을 쓰면 같은 순간에 섞은 과목들이 모두 같은 순번을 뽑는다 */
+  var arr = a.slice(), s = seed || Math.floor(Math.random()*4294967296);
   function rnd(){ s = (s*1664525 + 1013904223) % 4294967296; return s/4294967296; }
   for(var i=arr.length-1;i>0;i--){ var j = Math.floor(rnd()*(i+1)); var t=arr[i]; arr[i]=arr[j]; arr[j]=t; }
   return arr;
@@ -1557,7 +1660,7 @@ function dueIds(){
   var now = Date.now();
   return Object.keys(S.stats).filter(function(id){
     var s = S.stats[id];
-    return QMAP[id] && s.due && s.due <= now && s.box < 6;
+    return QMAP[id] && s.due && s.due <= now;
   }).sort(function(a,b){ return S.stats[a].due - S.stats[b].due; });
 }
 function weakSections(limit){
@@ -2100,10 +2203,8 @@ function viewDash(){
 function tile(k,v,s){ return '<div class="tile"><span class="tile-k">'+k+'</span><span class="tile-v mono">'+v+'</span><span class="tile-s">'+esc(s)+'</span></div>'; }
 function launch(ico,t,d,go){ return '<button class="launch-card" data-go="'+go+'"><span class="launch-t"><span style="color:var(--accent)">'+ico+'</span>'+t+'</span><span class="launch-d">'+d+'</span></button>'; }
 function verdictChip(e){
-  var target = S.settings.target;
-  var fail = e.byCh && CHLIST.some(function(c){ var b=e.byCh[c.id]; return b && pct(b.correct,b.count) < 40; });
-  if(fail) return '<span class="chip chip-bad">과락</span>';
-  return e.score >= target ? '<span class="chip chip-ok">합격권</span>' : '<span class="chip">미달</span>';
+  if(examFails(e).length) return '<span class="chip chip-bad">과락</span>';
+  return examPass(e) ? '<span class="chip chip-ok">합격권</span>' : '<span class="chip">미달</span>';
 }
 /* 과목별 오답 비중 — 누적 오답이 어느 과목에 몰려 있는지 한눈에 본다.
    조각 크기는 "전체 오답 중 이 과목의 몫"이지, 과목 안의 오답률이 아니다.
@@ -2158,20 +2259,21 @@ function wrongPie(){
 function sparkline(){
   var rows = examsAsc().slice(-12);
   if(rows.length<2) return "";
-  var w=100, hh=34, max=60;
+  /* 묶음마다 만점이 다르므로 만점 대비 비율로 그린다 */
+  var w=100, hh=34, tl=(hh-(S.settings.target/TOTAL_SCORE)*hh).toFixed(2);
   var pts = rows.map(function(e,i){
     var x = rows.length===1?0:(i/(rows.length-1))*w;
-    var y = hh - (e.score/max)*hh;
+    var y = hh - (e.score/(examMax(e)||1))*hh;
     return x.toFixed(2)+","+y.toFixed(2);
   });
   var area = "0,"+hh+" "+pts.join(" ")+" "+w+","+hh;
   var lx = pts[pts.length-1].split(",");
   return '<div style="padding:12px 16px 4px"><svg viewBox="0 0 100 34" preserveAspectRatio="none" style="width:100%;height:56px;display:block" aria-label="최근 모의고사 점수 추이">'+
-    '<line x1="0" y1="'+(hh-(S.settings.target/max)*hh).toFixed(2)+'" x2="100" y2="'+(hh-(S.settings.target/max)*hh).toFixed(2)+'" stroke="var(--line-strong)" stroke-width=".4" stroke-dasharray="1.6 1.6"/>'+
+    '<line x1="0" y1="'+tl+'" x2="100" y2="'+tl+'" stroke="var(--line-strong)" stroke-width=".4" stroke-dasharray="1.6 1.6"/>'+
     '<polygon points="'+area+'" fill="var(--accent-soft)"/>'+
     '<polyline points="'+pts.join(" ")+'" fill="none" stroke="var(--accent)" stroke-width="1.1" vector-effect="non-scaling-stroke"/>'+
     '<circle cx="'+lx[0]+'" cy="'+lx[1]+'" r="1.6" fill="var(--accent)"/></svg>'+
-    '<div class="eyebrow" style="display:flex;justify-content:space-between;padding-top:2px"><span>점수 추이 (60점 만점)</span><span>목표선 '+S.settings.target+'점</span></div></div>';
+    '<div class="eyebrow" style="display:flex;justify-content:space-between;padding-top:2px"><span>점수 추이 (만점 대비)</span><span>목표선 '+pct(S.settings.target,TOTAL_SCORE)+'%</span></div></div>';
 }
 
 /* 아직 가려내지 못한 예전 기록은 기본 묶음 것으로 본다. 묶음 기능이 생기기
@@ -2193,6 +2295,19 @@ function examIds(e){
   return Object.keys(e.answers||{});
 }
 
+/* 못 맞힌 문항 — 틀린 것과 답을 고르지 않은 것 */
+function missedIds(e){
+  return examIds(e).filter(function(id){ return QMAP[id] && !isRight(QMAP[id], (e.answers||{})[id]); });
+}
+/* 묶음에 따라 한 회의 문항 수가 다르다(실전문제 40문항 = 32점 만점). 만점과 목표를 그 회의 문항 수에 맞춘다 */
+function examMax(e){ return Math.round(e.count*PER_Q*10)/10; }
+function examTarget(e){ return Math.round(S.settings.target*examMax(e)/TOTAL_SCORE*10)/10; }
+/* 과락 과목 — 그 회에 나온 과목만 본다 */
+function examFails(e){
+  return CHLIST.filter(function(c){ var b = e.byCh && e.byCh[c.id]; return b && b.count && b.correct/b.count < 0.4; });
+}
+function examPass(e){ return e.score >= examTarget(e) && !examFails(e).length; }
+
 /* ─────────── 뷰: 과목 ─────────── */
 function viewChapter(ch){
   var c = CH[ch], s = chStat(ch), bs = blockSize(ch);
@@ -2208,7 +2323,7 @@ function viewChapter(ch){
     tile("배점", c.score+'<small>점</small>', c.perSet+"문항 × "+PER_Q+"점")+
   '</div>';
 
-  var saved = savedSession("ch"+ch+":all");
+  var saved = savedSession("ch"+ch+":all"), full = s.seen >= s.total;
   h += '<div class="card pad" style="margin-bottom:16px">';
   if(saved){
     var sdone = solvedCount(saved), snx = firstUnsolved(saved)+1;
@@ -2220,7 +2335,8 @@ function viewChapter(ch){
       '<button class="btn" data-act="startch" data-ch="'+ch+'" data-range="all" data-fresh="1">처음부터 다시</button></div></div>';
   }
   h += '<div class="btn-row">'+
-    (saved? '' : '<button class="btn btn-primary" data-act="startch" data-ch="'+ch+'" data-range="all">전체 '+c.count+'문항 풀기</button>')+
+    (saved? '' : '<button class="btn btn-primary" data-act="startch" data-ch="'+ch+'" data-range="all">'+(full? '전체 '+c.count+'문항 다시 풀기' : s.seen? '이어서 풀기' : '전체 '+c.count+'문항 풀기')+'</button>'+
+      (s.seen && !full? '<button class="btn" data-act="startch" data-ch="'+ch+'" data-range="all" data-fresh="1">처음부터 다시</button>' : ''))+
     '<button class="btn" data-act="startch" data-ch="'+ch+'" data-range="unseen">안 푼 문항만</button>'+
     '<button class="btn" data-act="startch" data-ch="'+ch+'" data-range="wrong">이 과목 오답만</button>'+
     '<button class="btn" data-act="startch" data-ch="'+ch+'" data-range="rand25">무작위 '+bs+'문항</button>'+
@@ -2237,16 +2353,25 @@ function viewChapter(ch){
     h += '<tr><td class="mono">'+String(Math.floor(i/bs)+1).padStart(2,"0")+'</td>'+
       '<td class="mono" style="font-size:calc(12px * var(--fs));color:var(--muted)">'+blk[0].id+' – '+blk[blk.length-1].id+'</td>'+
       '<td class="num">'+seen+'/'+blk.length+'</td><td class="num">'+(tr?pct(ok,tr)+"%":"–")+'</td>'+
-      '<td class="num"><button class="btn btn-sm" data-act="startblock" data-ch="'+ch+'" data-from="'+i+'">풀기</button></td></tr>';
+      '<td class="num"><button class="btn btn-sm" data-act="startblock" data-ch="'+ch+'" data-from="'+i+'">'+(seen===0? "풀기" : seen<blk.length? "이어서" : "다시 풀기")+'</button>'+
+      (seen && seen<blk.length? ' <button class="btn btn-sm" data-act="startblock" data-ch="'+ch+'" data-from="'+i+'" data-fresh="1">처음부터</button>' : '')+'</td></tr>';
   }
   h += '</tbody></table></div></div>';
   return h;
 }
 
 /* ─────────── 뷰: 모의고사 목록 ─────────── */
+/* 원본 세트를 그대로 옮긴 묶음은 문항 수도 과목 비율도 시험과 다르다. 실제 구성으로 적는다 */
+function examDesc(){
+  var ns = DAP.sets.map(function(x){ return x.length; }), n = ns[0] || 0;
+  var same = ns.every(function(x){ return x === n; });
+  if(n === TOTAL_Q && same) return DAP.questions.length+'문항을 중복 없이 '+ns.length+'세트로 나눴습니다. 세트당 '+TOTAL_Q+'문항 · '+TOTAL_SCORE+'점 만점이고 과목 구성은 실제 시험과 같습니다.';
+  return '원본 구성 그대로 '+ns.length+'세트입니다. 세트당 '+(same ? n : Math.min.apply(null, ns)+'~'+Math.max.apply(null, ns))+'문항'+
+    (same ? ' · '+(Math.round(n*PER_Q*10)/10)+'점 만점' : '')+'이며, 과목 구성은 실제 시험('+TOTAL_Q+'문항)과 다릅니다. 합격 판정은 문항 수에 맞춘 비율로 합니다.';
+}
 function viewExams(){
   var h = '<div class="page-head"><div><div class="eyebrow">Mock Examination</div><h1 class="page-title">실전 모의고사</h1>'+
-    '<p class="page-desc">'+DAP.questions.length+'문항을 중복 없이 '+DAP.sets.length+'세트로 분할했습니다. 세트당 '+TOTAL_Q+'문항 · '+TOTAL_SCORE+'점 만점, 과목 구성은 실제 시험과 동일합니다.</p></div>'+
+    '<p class="page-desc">'+examDesc()+'</p></div>'+
     '<div class="btn-row"><button class="btn" data-go="randomexam">랜덤 세트 생성</button></div></div>';
 
   h += '<div class="card" style="margin-bottom:16px"><div class="sec-head"><span class="sec-title">배점 구성</span><span class="eyebrow">문항당 '+PER_Q+'점</span></div>'+
@@ -2280,7 +2405,7 @@ function viewWrong(){
   var h = '<div class="page-head"><div><div class="eyebrow">Wrong Answer Note</div><h1 class="page-title">오답노트</h1>'+
     '<p class="page-desc">틀린 문항이 자동으로 쌓입니다. 다시 풀어 정답을 맞히면 목록에서 사라지고, 복습 큐의 다음 일정으로 넘어갑니다.</p></div>'+
     (list.length? '<div class="btn-row"><button class="btn btn-primary" data-act="startwrong" data-filter="'+f+'">'+list.length+'문항 재시험</button>'+
-      '<button class="btn" data-act="clearwrong">전체 비우기</button></div>':'')+'</div>';
+      '<button class="btn" data-act="clearwrong">'+(f? '이 과목 ' : '')+list.length+'문항 비우기</button></div>':'')+'</div>';
 
   h += '<div class="toolbar"><span class="eyebrow" style="margin-right:4px">과목 필터</span>'+
     '<button class="btn btn-sm'+(f===0?' btn-primary':'')+'" data-act="wfilter" data-ch="0">전체 '+ids.length+'</button>';
@@ -2442,7 +2567,7 @@ function viewSettings(){
         '</div>'+
         '<div class="font-sample">가나다라마바사 ABCDEFG 0123456789<br>'+
           '데이터 표준화는 <strong>명명 규칙</strong>과 도메인 정의를 전사 차원에서 통일하는 활동이다.</div>'+
-        '<p class="note" style="margin-top:10px">테마는 좌측 하단 <span class="kbd">◐ 테마</span> 버튼으로 시스템 / 라이트 / 다크를 전환합니다.</p>'+
+        '<p class="note" style="margin-top:10px">테마는 화면 위쪽 <span class="kbd">◐</span> 버튼으로 시스템 / 라이트 / 다크를 전환합니다.</p>'+
       '</div>'+
     '</div></div>';
 
@@ -2453,7 +2578,7 @@ function viewSettings(){
       '<label class="field">모의고사 제한 시간(분)<input type="number" id="setTimer" min="10" max="240" value="'+S.settings.timerMin+'"></label>'+
       '<label class="field">목표 점수('+TOTAL_SCORE+'점 만점)<input type="number" id="setTarget" min="1" max="'+TOTAL_SCORE+'" step="'+PER_Q+'" value="'+S.settings.target+'"></label>'+
       '</div><div class="btn-row" style="margin-top:14px"><button class="btn btn-primary" data-act="savesettings">저장</button></div>'+
-      '<p class="note" style="margin-top:12px">목표 점수는 결과 판정선입니다. 실제 DAP 합격 기준(필기+실기 100점 중 75점, 과목별 40% 과락)을 감안해 기본값을 45점(75%)으로 두었습니다.</p></div>'+
+      '<p class="note" style="margin-top:12px">목표 점수는 결과 판정선입니다. 실제 DAP 합격 기준(필기+실기 100점 중 75점, 과목별 40% 과락)을 감안해 기본값을 52점으로 두었습니다. 실기(40점)에서 23점을 얻는다고 볼 때 필기에서 필요한 점수입니다. 문항 수가 다른 묶음은 비율에 맞춰 판정합니다.</p></div>'+
     '</div>';
 
   /* ── 문제은행 구성 ── */
@@ -2525,20 +2650,36 @@ function savedSession(key){
   if(!s || !s.ids || !s.ids.length || s.submitted) return null;
   return solvedCount(s) < s.ids.length ? s : null;
 }
+/* 더 풀 것이 없는 세션인가. 순차 학습은 전체 풀이 기록까지 본다 */
+function allDone(s){
+  var done = s.mode==="exam" ? s.ans : s.revealed;
+  return s.ids.every(function(id){ return done[id]!==undefined || (s.seq && st(id)); });
+}
+function sameSet(a, b){
+  if(a.length !== b.length) return false;
+  var m = {}; a.forEach(function(id){ m[id] = 1; });
+  return b.every(function(id){ return m[id]; });
+}
 function touch(){ if(session){ session.ts = Date.now(); S.sessions[session.key] = session; } save(); }
 
 function startSession(cfg){
   var raw = cfg.key || ("adhoc:"+Date.now());
   var key = skey(raw);
   var prev = cfg.fresh ? null : savedSession(raw);
+  /* 오답·복습·검색처럼 그때그때 문항이 달라지는 풀이(live)는 문항이 그대로일 때만 이어 푼다.
+     그러지 않으면 "9문항 복습"을 눌렀는데 지난번에 남긴 3문항이 열린다. */
+  if(prev && cfg.live && !sameSet(prev.ids, cfg.ids)) prev = null;
+  if(prev){
+    prev.seq = !!cfg.seq && !prev.redo;
+    hydrate(prev);
+    if(allDone(prev)) prev = null;      /* 다른 곳에서 마저 풀었다 */
+  }
   if(prev){
     session = prev;
     session.title = cfg.title || session.title;
-    session.seq = !!cfg.seq;
-    hydrate(session);
     session.idx = firstUnsolved(session);
     session.start = Date.now() - (session.spent||0)*1000;
-    touch(); go("quiz");
+    touch(); go("quiz", { key:raw });
     toast("이어서 풀기 · "+(session.idx+1)+"번 문항부터");
     return;
   }
@@ -2546,17 +2687,25 @@ function startSession(cfg){
     key: key, mode: cfg.mode, title: cfg.title, ids: cfg.ids, idx: 0,
     ans: {}, revealed: {}, flags: {}, start: Date.now(), ts: Date.now(),
     limitSec: cfg.limitSec || 0, setNo: cfg.setNo || 0, submitted: false, spent: 0,
-    seq: !!cfg.seq
+    seq: !!cfg.seq && !cfg.fresh, redo: !!cfg.fresh
   };
   /* 세션이 없어도(다른 기기에서 풀었거나 다른 버튼으로 풀었어도) 기록이 있으면
      그 다음 문항에서 시작한다. [처음부터 다시]는 fresh 로 이 처리를 건너뛴다. */
-  if(session.seq && !cfg.fresh){
+  if(session.seq){
     hydrate(session);
-    session.idx = firstUnsolved(session);
-    if(session.idx > 0) toast("이어서 풀기 · "+(session.idx+1)+"번 문항부터");
+    if(allDone(session)){
+      /* 다 푼 묶음을 다시 열었다. 답을 채워 두면 전 문항이 잠겨 아무것도 할 수 없으므로 빈 답으로 처음부터.
+         redo 는 다시 푸는 세션이라는 표시 — 이후에도 지난 기록으로 답을 채우지 않는다. */
+      session.seq = false; session.redo = true;
+      session.ans = {}; session.revealed = {}; session.idx = 0;
+      toast("모두 푼 문항이라 처음부터 다시 풉니다");
+    }else{
+      session.idx = firstUnsolved(session);
+      if(session.idx > 0) toast("이어서 풀기 · "+(session.idx+1)+"번 문항부터");
+    }
   }
   S.sessions[key] = session; save();
-  go("quiz");
+  go("quiz", { key:raw });
 }
 /* 어느 키가 순차 학습 세션인가. 옛 세션에는 seq 표시가 없어서 키로 되짚는다. */
 function isSeqKey(fullKey){
@@ -2566,17 +2715,21 @@ function isSeqKey(fullKey){
 /* 대시보드 이어풀기 목록은 세션 객체의 key 를 그대로 넘긴다. 이미 묶음 접두사가
    붙은 완성된 키이므로 skey() 를 다시 씌우면 안 된다 — core/core/ch1:b25 가 되어
    찾지 못하고, 버튼이 아무 반응도 하지 않는다. */
-function resumeSession(fullKey){
+function resumeSession(fullKey, fromHistory){
   var s = S.sessions[fullKey];
   if(!s || !s.ids || !s.ids.length || s.submitted) return;
   if(solvedCount(s) >= s.ids.length) return;
   session = s;
-  if(session.seq === undefined) session.seq = isSeqKey(fullKey);
+  if(session.seq === undefined) session.seq = isSeqKey(fullKey) && !session.redo;
   hydrate(session);
+  if(allDone(session)){               /* 다른 버튼·다른 기기에서 마저 풀었다 — 빈 답으로 처음부터 */
+    session.seq = false; session.redo = true; session.ans = {}; session.revealed = {}; session.idx = 0;
+  }
   session.idx = firstUnsolved(session);
   session.start = Date.now() - (session.spent||0)*1000;
-  touch(); go("quiz");
+  touch(); go("quiz", { key:rawKey(session.key) }, fromHistory);
 }
+function rawKey(k){ return k.slice(k.indexOf("/")+1); }
 function endSession(){
   if(session) delete S.sessions[session.key];
   session=null; save();
@@ -2667,7 +2820,7 @@ function viewQuiz(){
 
   h += '<div class="qfoot">'+
     '<button class="btn btn-sm" data-act="prev"'+(session.idx===0?" disabled":"")+'>← 이전</button>'+
-    '<button class="btn btn-sm" data-act="next">'+(session.idx===session.ids.length-1?"마지막 문항":"다음 →")+'</button>'+
+    '<button class="btn btn-sm" data-act="next">'+(session.idx<session.ids.length-1? "다음 →" : isExam? "마지막 문항" : openCount()? "안 푼 문항으로" : "학습 마치기")+'</button>'+
     (!isExam && picked!==undefined && !revealed? '<button class="btn btn-sm btn-primary" data-act="reveal">채점 (Enter)</button>':'')+
     '<span class="spacer"></span>'+
     '<span class="note"><span class="kbd">1</span>–<span class="kbd">'+q.c.length+'</span> 선택 · <span class="kbd">Enter</span> 진행</span>'+
@@ -2710,7 +2863,8 @@ function submitExam(){
     answers: session.ans
   };
   S.exams.push(rec);
-  if(S.exams.length>60) S.exams = S.exams.slice(-60);
+  /* 합친 뒤에는 최신순으로 놓여 있을 수 있다. 시각순으로 맞춘 뒤 오래된 것부터 버린다 */
+  if(S.exams.length>60) S.exams = S.exams.sort(function(a,b){ return a.ts-b.ts; }).slice(-60);
   session.submitted = true;
   endSession();
   save();
@@ -2753,8 +2907,9 @@ function regradeByKey(){
     n++;
   });
   if(n){
-    try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+    writeState();
     markDirty();
+    syncSchedule();
   }
   return n;
 }
@@ -2788,17 +2943,15 @@ function revBlock(id, picked, no){
 function viewResult(){
   var e = S.exams.filter(function(x){ return x.id===view.examId; })[0];
   if(!e) return '<div class="card"><div class="empty"><b>리포트를 찾을 수 없습니다</b></div></div>';
-  var target = S.settings.target;
-  var failCh = CHLIST.filter(function(c){ var b=e.byCh[c.id]; return b && b.count && pct(b.correct,b.count)<40; });
-  var pass = e.score>=target && !failCh.length;
+  var target = examTarget(e), failCh = examFails(e), pass = examPass(e);
 
   var h = '<div class="page-head"><div><div class="eyebrow">Result Report</div><h1 class="page-title">'+esc(e.title)+' 결과</h1>'+
     '<p class="page-desc">'+fmtDate(e.ts)+' · 소요 '+fmtTime(e.dur)+' · 문항당 '+PER_Q+'점</p></div>'+
     '<div class="btn-row"><button class="btn" data-go="exams">모의고사 목록</button>'+
-    '<button class="btn btn-primary" data-act="retrywrong" data-id="'+e.id+'">틀린 문항만 다시 풀기</button></div></div>';
+    '<button class="btn btn-primary" data-act="retrywrong" data-id="'+e.id+'">못 맞힌 문항 다시 풀기</button></div></div>';
 
   h += '<div class="card" style="margin-bottom:16px"><div class="score-hero">'+
-    '<div><div class="eyebrow">총점</div><div class="score-big">'+e.score.toFixed(1)+'<small> / 60</small></div></div>'+
+    '<div><div class="eyebrow">총점</div><div class="score-big">'+e.score.toFixed(1)+'<small> / '+examMax(e)+'</small></div></div>'+
     '<div><div class="eyebrow">정답</div><div class="score-big" style="font-size:calc(32px * var(--fs))">'+e.correct+'<small> / '+e.count+'</small></div></div>'+
     '<div><div class="eyebrow">정답률</div><div class="score-big" style="font-size:calc(32px * var(--fs))">'+pct(e.correct,e.count)+'<small>%</small></div></div>'+
     '<div style="flex:1;min-width:160px;text-align:right">'+
@@ -3738,6 +3891,14 @@ function renderNoteRail(){
 /* ---- 화면 주소 ---- */
 /* #/2020/3/2/2 · #/2013/1/2/3 — 판이 주소 맨 앞에 온다. 예전 주소 #/notes/… 는 2020 판으로 읽는다 */
 function viewHash(v){
+  if(v.name === "dash")     return "#/bank";
+  if(v.name === "settings") return "#/settings";
+  if(v.name === "chapter")  return "#/bank/ch/" + v.ch;
+  if(v.name === "wrong")    return "#/bank/wrong" + (v.filter ? "/" + v.filter : "");
+  if(v.name === "search")   return "#/bank/search" + (v.kw ? "/" + encodeURIComponent(v.kw) : "");
+  if(v.name === "result")   return "#/bank/result/" + v.examId;
+  if(v.name === "quiz")     return "#/bank/quiz/" + encodeURIComponent(v.key || "");
+  if(/^(exams|review|marks)$/.test(v.name)) return "#/bank/" + v.name;
   if(v.name === "dm")  return "#/dm";
   if(v.name === "dmq") return "#/dm/" + v.id;
   if(v.name === "video")  return "#/video";
@@ -3752,6 +3913,19 @@ function viewHash(v){
   return "";
 }
 function viewFromHash(){
+  var b = /^#\/(bank|settings)(?:\/(\w+)(?:\/(.+))?)?\/?$/.exec(location.hash || "");
+  if(b){
+    var arg = b[3] || "";
+    try{ arg = decodeURIComponent(arg); }catch(e){}
+    if(b[1] === "settings") return { name:"settings" };
+    if(b[2] === "ch")     return { name:"chapter", ch:+arg };
+    if(b[2] === "wrong")  return { name:"wrong", filter:+arg || 0 };
+    if(b[2] === "search") return { name:"search", kw:arg };
+    if(b[2] === "result") return { name:"result", examId:arg };
+    if(b[2] === "quiz")   return { name:"quiz", key:arg };
+    if(/^(exams|review|marks)$/.test(b[2] || "")) return { name:b[2] };
+    return { name:"dash" };
+  }
   var d = /^#\/dm(?:\/([\w-]+))?\/?$/.exec(location.hash || "");
   if(d) return d[1] ? { name:"dmq", id:d[1] } : { name:"dm" };
   var vq = /^#\/video\/([\w-]+)\/?$/.exec(location.hash || "");
@@ -3767,17 +3941,24 @@ function viewFromHash(){
   if(m[3]) return { name:"note", ed:ed, ch:+m[3], c:+m[4], s:+m[5] };
   return { name:"notes", ed:ed };
 }
-/* 내용정리·실기·강의·슬라이드 화면을 오갈 때만 주소를 남긴다. 문제은행 화면끼리는 지금처럼 주소가 바뀌지 않는다 */
+/* 모든 화면이 주소를 남긴다. 새로고침하면 보던 화면이 열리고 뒤로 가기가 앱 안에서 움직인다.
+   풀이 화면을 떠날 때는 주소를 바꿔 끼운다 — 채점한 뒤 뒤로 가면 끝난 풀이가 아니라 목록이 나와야 한다. */
 function syncHash(){
   var h = viewHash(view), cur = location.hash || "";
-  if(h === cur || (!h && !/^#\/(notes|2020|2013|dm|video|slides)/.test(cur))) return;
-  try{ history.pushState(null, "", h || (location.pathname + location.search)); }catch(e){}
+  if(h === cur) return;
+  try{ history[/^#\/bank\/quiz\//.test(cur) ? "replaceState" : "pushState"](null, "", h || (location.pathname + location.search)); }catch(e){}
 }
-window.addEventListener("popstate", function(){
-  var v = viewFromHash();
-  if(v) go(v.name, v, true);
-  else if(isNoteView(view.name) || isDmView(view.name) || isVdView(view.name) || isSdView(view.name)) go(lastView.bank.name, lastView.bank, true);
-});
+/* 주소가 가리키는 화면을 연다. 풀이는 저장된 세션이 있을 때만, 없는 과목·기록이면 대시보드로 */
+function openHash(v){
+  if(v && v.name === "quiz"){
+    var k = skey(v.key), s = S.sessions[k];
+    if(s && s.ids && s.ids.length && !s.submitted && s.ids.every(function(id){ return QMAP[id]; })){ resumeSession(k, true); return; }
+    v = null;
+  }
+  if(v && v.name === "chapter" && !CH[v.ch]) v = null;
+  if(v) go(v.name, v, true); else go("dash", {}, true);
+}
+window.addEventListener("popstate", function(){ openHash(viewFromHash()); });
 /* 해설의 [내용정리에서 보기] — 절 화면을 열고 그 소제목으로 */
 function scrollToNote(id){
   var el = id && document.getElementById(id);
@@ -4569,7 +4750,13 @@ document.addEventListener("pointerdown", function(e){
   var p = document.getElementById("hlPop");
   if(p && !p.hidden && !p.contains(e.target) && !e.target.closest("[data-act=hlmark]")) p.hidden = true;
 });
-document.addEventListener("keydown", function(e){ if(e.key === "Escape") hlHideUi(); });
+document.addEventListener("keydown", function(e){
+  if(e.key !== "Escape") return;
+  /* 창이 떠 있으면 창만 닫는다. 형광펜 모드까지 한 번에 꺼지지 않게 뒤 처리를 막는다 */
+  var open = ["hlPop", "hlBar"].some(function(id){ var x = document.getElementById(id); return x && !x.hidden; });
+  hlHideUi();
+  if(open) e.stopImmediatePropagation();
+});
 
 /* ---- 모아보기 ---- */
 function viewNoteMarks(){
@@ -5438,6 +5625,7 @@ function sdRectOf(x0, y0, x1, y1, w, h){
   }
   return [l, t, rw, rh].map(function(v){ return Math.round(v * 1e4) / 1e4; });
 }
+var sdShown = {};      /* 가리기 중에 눌러서 보이게 한 칠한 곳. 쪽을 다시 그려도 보이는 채로 둔다 */
 /* 지금 그려져 있는 쪽(canvas 의 data-p)의 칠한 곳을 층에 놓는다 */
 function sdHlPaint(box){
   box = box || sdBox();
@@ -5446,7 +5634,7 @@ function sdHlPaint(box){
   var p = +box.querySelector("canvas").getAttribute("data-p");
   layer.innerHTML = p ? hlOf(sdHlKey(view.id, p)).map(function(h){
     var r = h.r || [0, 0, 0, 0];
-    return '<div class="sd-mk hl-'+esc(h.c)+'" data-act="hlmark" data-hl="'+esc(h.id)+'"'+(h.m ? ' data-m="1" title="'+esc(h.m)+'"' : '')+
+    return '<div class="sd-mk hl-'+esc(h.c)+(sdShown[h.id] ? ' show' : '')+'" data-act="hlmark" data-hl="'+esc(h.id)+'"'+(h.m ? ' data-m="1" title="'+esc(h.m)+'"' : '')+
       ' style="left:'+r[0]*100+'%;top:'+r[1]*100+'%;width:'+r[2]*100+'%;height:'+r[3]*100+'%"></div>';
   }).join("") : "";
 }
@@ -5524,6 +5712,21 @@ document.addEventListener("change", function(e){
 });
 
 /* ─────────── 렌더 ─────────── */
+/* 통째로 다시 그리면 누르던 단추가 사라져 초점이 문서 처음으로 돌아간다. 키보드로 쓰는 사람은 매번 처음부터
+   다시 찾아와야 하므로, 다시 그린 뒤 같은 단추(없으면 다음 문항 단추)에 초점을 돌려준다. */
+var FOCUS_AT = ["data-act","data-go","data-i","data-id","data-ch","data-key","data-p","data-set","data-from","data-range"];
+function focusKey(m){
+  var a = document.activeElement;
+  if(!a || a === m || !m.contains(a) || isTyping()) return null;
+  var k = FOCUS_AT.filter(function(n){ return a.hasAttribute(n); });
+  return { sel:k.length ? k.map(function(n){ return "["+n+'="'+String(a.getAttribute(n)).replace(/["\\]/g, "\\$&")+'"]'; }).join("") : "", view:view };
+}
+function focusBack(m, k){
+  if(!k || document.querySelector("dialog[open]")) return;
+  var el = k.sel && m.querySelector(k.sel);
+  if((!el || el.disabled) && view.name === "quiz") el = m.querySelector('[data-act="next"]');
+  if(el && !el.disabled) try{ el.focus({ preventScroll:true }); }catch(e){}
+}
 function render(){
   regradeByKey();   /* 정답을 바로잡은 문항이 있으면 응시 점수·오답노트를 맞춘다 */
   renderRail();
@@ -5551,7 +5754,9 @@ function render(){
     case "result": h = viewResult(); break;
     default: h = viewDash();
   }
+  var fk = focusKey(m);
   m.innerHTML = h;
+  focusBack(m, fk);
   hlAfterRender();
   if(view.name === "vdq") vdAttach();
   if(view.name === "sdq") sdAttach();
@@ -5728,7 +5933,7 @@ document.addEventListener("click", function(ev){
       if(!rel) break;
       var nh = noteFind(view.ch, view.c, view.s);
       if(nb !== DAP.id){ useBank(nb); S.settings.bank = DAP.id; save(); applyBrand(); }
-      startSession({ key:"note:"+noteKey(view.ch, view.c, view.s), mode:"study", seq:true,
+      startSession({ key:"note:"+noteKey(view.ch, view.c, view.s), mode:"study", seq:true, fresh:!!t.getAttribute("data-fresh"),
                      title:ROMAN[view.ch]+". "+view.c+"장 "+view.s+"절 "+(nh ? nh.S.title : ""), ids:rel.ids.slice() });
       break;
     }
@@ -5739,6 +5944,7 @@ document.addEventListener("click", function(ev){
       if(hsl && !hsl.isCollapsed) break;             /* 칠한 곳 위에서 글자를 고르는 중 */
       var hid = t.getAttribute("data-hl");
       if(S.settings.hlHide && (t.tagName === "MARK" || t.classList.contains("sd-mk"))){
+        if(sdShown[hid]) delete sdShown[hid]; else if(t.classList.contains("sd-mk")) sdShown[hid] = 1;
         $$('mark[data-hl="'+hid+'"], .sd-mk[data-hl="'+hid+'"]').forEach(function(el){ el.classList.toggle("show"); });
         break;
       }
@@ -5750,7 +5956,7 @@ document.addEventListener("click", function(ev){
     case "hlsave": { var hm = $("#hlMemo"); hlSet(t.getAttribute("data-id"), { m:hm ? hm.value.trim() : "" }); break; }
     case "hldel": hlSet(t.getAttribute("data-id"), { del:1 }); break;
     case "hlclose": hlHideUi(); break;
-    case "hlhide": S.settings.hlHide = !S.settings.hlHide; save(); hlRerender(); break;
+    case "hlhide": S.settings.hlHide = !S.settings.hlHide; sdShown = {}; save(); hlRerender(); break;
     case "hlonly": S.settings.hlOnly = !S.settings.hlOnly; save(); hlRerender(); break;
     case "hlfilter": view.hc = t.getAttribute("data-c") || ""; render(); break;
     case "resume": resumeSession(t.getAttribute("data-key")); break;
@@ -5763,7 +5969,7 @@ document.addEventListener("click", function(ev){
       if(!ids.length){ toast("해당 조건의 문항이 없습니다"); break; }
       var lbl = { all:"전체", unseen:"안 푼 문항", wrong:"오답", rand25:"무작위 "+blockSize(ch)+"문항" }[range];
       startSession({ key:"ch"+ch+":"+range, fresh:!!t.getAttribute("data-fresh"),
-                     seq: range==="all" || range==="unseen",
+                     seq: range==="all" || range==="unseen", live: range==="wrong",
                      mode:"study", title:ch+". "+CH[ch].name+" · "+lbl, ids:ids });
       break;
     }
@@ -5771,7 +5977,7 @@ document.addEventListener("click", function(ev){
       var ch2 = +t.getAttribute("data-ch"), from = +t.getAttribute("data-from");
       var bs2 = blockSize(ch2);
       var qs = DAP.questions.filter(function(q){ return q.ch===ch2; }).slice(from, from+bs2);
-      startSession({ key:"ch"+ch2+":b"+from, mode:"study", seq:true,
+      startSession({ key:"ch"+ch2+":b"+from, mode:"study", seq:true, fresh:!!t.getAttribute("data-fresh"),
                      title:ch2+". "+CH[ch2].name+" · 블록 "+(Math.floor(from/bs2)+1), ids:qs.map(function(q){return q.id;}) });
       break;
     }
@@ -5786,25 +5992,26 @@ document.addEventListener("click", function(ev){
       var f = +t.getAttribute("data-filter");
       var ids2 = wrongIds().filter(function(id){ return !f || QMAP[id].ch===f; });
       if(!ids2.length){ toast("오답이 없습니다"); break; }
-      startSession({ key:"wrong:"+f, mode:"study",
+      startSession({ key:"wrong:"+f, mode:"study", live:true,
                      title:"오답 재시험"+(f?" · "+CH[f].name:""), ids:shuffle(ids2) });
       break;
     }
     case "startdue": {
       var d = dueIds(); if(!d.length){ toast("복습 대상이 없습니다"); break; }
-      startSession({ key:"due", mode:"study", title:"복습 큐 "+d.length+"문항", ids:d });
+      startSession({ key:"due", mode:"study", live:true, title:"복습 큐 "+d.length+"문항", ids:d });
       break;
     }
     case "startmarks": {
       var b = bookmarkIds(); if(!b.length) break;
-      startSession({ key:"marks", mode:"study", title:"북마크 "+b.length+"문항", ids:b });
+      startSession({ key:"marks", mode:"study", live:true, title:"북마크 "+b.length+"문항", ids:b });
       break;
     }
     case "startsearch": {
-      var k = (view.kw||"").toLowerCase();
+      var k = (view.kw||"").trim().toLowerCase();
       var hits = DAP.questions.filter(function(q){ return (q.q+" "+q.c.join(" ")+" "+q.e+" "+q.s).toLowerCase().indexOf(k)>=0; })
                   .slice(0,75).map(function(q){ return q.id; });
-      startSession({ key:"search:"+k, mode:"study", title:'검색 "'+(view.kw||"")+'"', ids:hits });
+      if(!hits.length) break;
+      startSession({ key:"search:"+k, mode:"study", live:true, title:'검색 "'+(view.kw||"").trim()+'"', ids:hits });
       break;
     }
     case "solveone": startSession({ key:"one:"+t.getAttribute("data-id"), fresh:true, mode:"study",
@@ -5812,9 +6019,9 @@ document.addEventListener("click", function(ev){
     case "retrywrong": {
       var e = S.exams.filter(function(x){ return x.id===t.getAttribute("data-id"); })[0];
       if(!e) break;
-      var ms = Object.keys(e.answers).filter(function(id){ return QMAP[id] && !isRight(QMAP[id], e.answers[id]); });
+      var ms = missedIds(e);            /* 답을 고르지 않은 문항도 들어간다 */
       if(!ms.length){ toast("틀린 문항이 없습니다"); break; }
-      startSession({ key:"retry:"+e.id, mode:"study", title:e.title+" 오답 "+ms.length+"문항", ids:ms });
+      startSession({ key:"retry:"+e.id, mode:"study", live:true, title:e.title+" · 못 맞힌 "+ms.length+"문항", ids:ms });
       break;
     }
     case "openexam": go("result", { examId: t.getAttribute("data-id") }); break;
@@ -5856,7 +6063,13 @@ document.addEventListener("click", function(ev){
     case "wfilter": go("wrong", { filter:+t.getAttribute("data-ch") }); break;
     case "unwrong": delete S.wrong[t.getAttribute("data-id")]; save(); render(); break;
     case "clearwrong":
-      if(confirm("오답노트를 모두 비울까요? 통계 기록은 유지됩니다.")){ S.wrong={}; save(); render(); toast("오답노트를 비웠습니다"); }
+      /* 화면에 보이는 것만 — 다른 묶음·다른 과목의 오답은 그대로 둔다 */
+      var cwf = view.filter || 0, cwi = wrongIds().filter(function(id){ return !cwf || QMAP[id].ch===cwf; });
+      if(!cwi.length) break;
+      if(confirm("「"+DAP.name+"」 묶음"+(cwf ? "의 "+cwf+"과목 " : "의 ")+"오답 "+cwi.length+"문항을 오답노트에서 뺄까요?\n풀이 통계와 다른 "+(cwf ? "과목" : "묶음")+"의 오답은 그대로 둡니다.")){
+        cwi.forEach(function(id){ delete S.wrong[id]; });
+        save(); render(); toast("오답노트에서 "+cwi.length+"문항을 뺐습니다");
+      }
       break;
     case "togglemark": {
       var id = t.getAttribute("data-id");
@@ -5872,8 +6085,8 @@ document.addEventListener("click", function(ev){
     case "pick": pick(+t.getAttribute("data-i"), t.getAttribute("data-q")); break;
     case "reveal": reveal(); break;
     case "next": nextQ(); break;
-    case "prev": if(session.idx>0){ session.idx--; save(); render(); } break;
-    case "jump": session.idx = +t.getAttribute("data-i"); save(); render(); break;
+    case "prev": if(session.idx>0) moveQ(session.idx-1); break;
+    case "jump": moveQ(+t.getAttribute("data-i")); break;
     case "mark": {
       var qid = session.ids[session.idx];
       if(S.bookmarks[qid]) delete S.bookmarks[qid]; else S.bookmarks[qid]=true;
@@ -5898,7 +6111,7 @@ document.addEventListener("click", function(ev){
     /* 설정 */
     case "savesettings": {
       var tm = Math.max(10, Math.min(240, +$("#setTimer").value||90));
-      var tg = Math.max(1, Math.min(60, +$("#setTarget").value||45));
+      var tg = Math.max(1, Math.min(60, +$("#setTarget").value||52));
       S.settings.timerMin = tm; S.settings.target = Math.round(tg*10)/10; save(); render();
       toast("설정을 저장했습니다"); break;
     }
@@ -6121,13 +6334,20 @@ document.addEventListener("change", function(ev){
     }catch(err){ toast("DAP 진도 파일이 아닙니다"); return; }
 
     var incSolved = Object.keys(inc.stats).length, curSolved = Object.keys(S.stats).length;
-    var replace = confirm(
-      "불러온 파일: "+incSolved+"문항 기록\n현재 기기: "+curSolved+"문항 기록\n\n"+
-      "[확인] 파일 내용으로 전체 교체\n[취소] 현재 기록과 병합");
-    S = replace ? inc : mergeState(S, inc);
-    session = null; save();
-    go("dash");
-    toast((replace?"불러왔습니다 · ":"병합했습니다 · ")+Object.keys(S.stats).length+"문항 기록 · 진행 중 "+liveSessions().length+"건");
+    ask("진도 파일 불러오기",
+      '<p>불러온 파일에는 <strong>'+incSolved+'문항</strong>, 이 기기에는 <strong>'+curSolved+'문항</strong>의 기록이 있습니다.</p>'+
+      '<p class="note">합치면 양쪽 기록이 모두 남습니다. 바꾸면 이 기기의 기록은 사라지고 파일 내용만 남습니다.</p>',
+      [{ v:"merge", t:"합치기", c:"btn-primary" }, { v:"replace", t:"파일 내용으로 바꾸기" }, { v:"", t:"취소" }],
+      function(how){
+        if(!how){ toast("불러오기를 취소했습니다"); return; }
+        var rev = Math.max(S.rev||0, inc.rev||0);
+        S = how === "replace" ? inc : mergeState(S, inc);
+        S.rev = rev;                      /* 판 번호는 되돌아가지 않는다 */
+        session = null; save();
+        applyTheme(); applyTypography();
+        go("dash");
+        toast((how === "replace" ? "불러왔습니다 · " : "합쳤습니다 · ")+Object.keys(S.stats).length+"문항 기록 · 진행 중 "+liveSessions().length+"건");
+      });
   };
   r.readAsText(f);
 });
@@ -6300,7 +6520,11 @@ function gistRead(cb, err){
     if(f.truncated && f.raw_url){
       var x = new XMLHttpRequest();
       x.open("GET", f.raw_url, true);
-      x.onload  = function(){ cb(x.status < 300 ? x.responseText : null); };
+      /* 못 받은 것을 "비어 있음"으로 넘기면 이 기기 것으로 덮어써 버린다. 실패는 실패로 알린다 */
+      x.onload  = function(){
+        if(x.status >= 200 && x.status < 300 && x.responseText) cb(x.responseText);
+        else err("Gist 원본을 내려받지 못했습니다 (" + x.status + ")");
+      };
       x.onerror = function(){ err("Gist 원본을 내려받지 못했습니다"); };
       x.send(null);
       return;
@@ -6378,11 +6602,11 @@ function syncNow(quiet){
       sync.dirty = (changeSeq !== seqAt);
       sync.last = Date.now(); saveSync();
       if(sync.dirty) syncSchedule();
-      try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
-      applyTypography();   /* 받아온 글꼴·글자 크기를 지금 화면에 반영 */
+      writeState();
+      applyTheme(); applyTypography();   /* 받아온 테마·글꼴·글자 크기를 지금 화면에 반영 */
       syncStatus("");
       if(!quiet) toast(msg);
-      if(view.name !== "quiz") render();   /* 받아온 진도를 지금 화면에 바로 반영 */
+      refreshView();       /* 받아온 진도를 지금 화면에 바로 반영 */
     }
 
     /* 올릴 것이 없으면 GitHub 를 건드리지 않는다 */
@@ -6474,10 +6698,14 @@ function syncLink(){
 function syncCreate(){
   syncStatus("Gist 를 만드는 중…");
   var body = { description:"DAP 문제은행 진도", public:false, files:{} };
+  S.rev = Math.max(S.rev||0, sync.base||0) + 1; S.by = sync.wid;
   body.files[SYNC_FILE] = { content: payloadText() };
+  var seq = changeSeq;
   ghReq("POST", "/gists", body, function(g){
     sync.gistId = g.id || "";
-    sync.last = Date.now(); saveSync();
+    sync.base = S.rev; sync.baseBy = S.by; sync.dirty = changeSeq !== seq;
+    sync.last = Date.now(); saveSync(); writeState();
+    if(sync.dirty) syncSchedule();
     syncStatus(""); render();
     toast("Gist 를 새로 만들었습니다 · 다른 기기에 이 ID 를 넣으세요");
   }, function(m){
@@ -6500,7 +6728,7 @@ function wipeAll(pushEmpty){
      자기 기록을 도로 올려 보낸다. */
   S.rev = (sync.base||0) + 1;
   S.by  = sync.wid;
-  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  writeState(true);
   go("dash");
   if(!pushEmpty){ sync.dirty = true; saveSync(); toast("초기화했습니다"); return; }
   syncStatus("Gist 를 비우는 중…");
@@ -6592,8 +6820,21 @@ function reveal(){
   record(q.id, isRight(q, session.ans[q.id]), session.ans[q.id]);
   save(); render();
 }
+/* 문항을 옮긴다. 긴 해설을 읽고 넘어가면 화면이 아래에 머물러 새 지문 윗부분이 가려지므로 위로 되돌린다 */
+function moveQ(i){
+  session.idx = i; save(); render();
+  var c = $(".qcard"); if(c && c.getBoundingClientRect().top < 70) c.scrollIntoView({ block:"start" });
+}
+function openCount(){ return session.ids.filter(function(id){ return !session.revealed[id]; }).length; }
 function nextQ(){
-  if(session.idx < session.ids.length-1){ session.idx++; save(); render(); }
+  if(session.idx < session.ids.length-1) moveQ(session.idx+1);
+  else if(session.mode!=="exam" && openCount()){
+    /* 건너뛴 문항이 남았는데 끝내면 진행 기록이 지워진다. 남은 문항으로 데려간다 */
+    var left = openCount();
+    for(var i=0;i<session.ids.length;i++) if(!session.revealed[session.ids[i]]) break;
+    if(i !== session.idx) moveQ(i);
+    toast("안 푼 문항이 "+left+"개 남았습니다 · "+(i+1)+"번");
+  }
   else if(session.mode==="exam"){ toast("마지막 문항입니다 · 제출 버튼으로 채점하세요"); }
   else {
     var n = session.ids.filter(function(id){ return session.revealed[id]; }).length;
@@ -6605,6 +6846,7 @@ function nextQ(){
 }
 
 document.addEventListener("keydown", function(e){
+  if(e.key==="Enter" && e.target.id==="q" && !e.isComposing){ e.preventDefault(); go("search", { kw: e.target.value }); return; }
   if(e.key==="Enter" && e.target.id==="nq"){ e.preventDefault(); go("nsearch", { kw: e.target.value }); return; }
   if(e.target.tagName==="INPUT" || e.target.tagName==="TEXTAREA" || e.target.tagName==="SELECT") return;
   /* 실기 문제 화면 — 좌우 화살표로 이전·다음 문제 */
@@ -6633,7 +6875,7 @@ document.addEventListener("keydown", function(e){
   }
   /* 리포트의 문항별 검토도 풀이 화면처럼 좌우 화살표로 넘긴다 */
   if(view.name==="result"){
-    if(e.key!=="ArrowLeft" && e.key!=="ArrowRight") return;
+    if((e.key!=="ArrowLeft" && e.key!=="ArrowRight") || e.altKey || e.ctrlKey || e.metaKey) return;
     var ex = S.exams.filter(function(x){ return x.id===view.examId; })[0];
     if(!ex) return;
     var n = examIds(ex).filter(function(id){ return QMAP[id]; }).length;
@@ -6645,12 +6887,15 @@ document.addEventListener("keydown", function(e){
     render();
     return;
   }
-  if(view.name!=="quiz" || !session) return;
+  if(view.name!=="quiz" || !session || e.altKey || e.ctrlKey || e.metaKey) return;
   var q = QMAP[session.ids[session.idx]];
   if(e.key>="1" && e.key<="9" && +e.key<=q.c.length){ e.preventDefault(); pick(+e.key-1); return; }   /* 보기 수만큼 (158번은 다섯) */
-  if(e.key==="ArrowRight"){ e.preventDefault(); if(session.idx<session.ids.length-1){session.idx++;save();render();} return; }
-  if(e.key==="ArrowLeft"){ e.preventDefault(); if(session.idx>0){session.idx--;save();render();} return; }
+  if(e.key==="ArrowRight"){ e.preventDefault(); if(session.idx<session.ids.length-1) moveQ(session.idx+1); return; }
+  if(e.key==="ArrowLeft"){ e.preventDefault(); if(session.idx>0) moveQ(session.idx-1); return; }
   if(e.key==="Enter"){
+    /* 단추에 초점이 있으면 그 단추가 눌리게 둔다. 이미 고른 보기 위에서는 다음으로 넘어간다 */
+    var fb = e.target.closest && e.target.closest("button,a,summary");
+    if(fb && !(fb.getAttribute("data-act")==="pick" && hasPick(session.ans[q.id], +fb.getAttribute("data-i")))) return;
     e.preventDefault();
     if(session.mode==="study" && session.ans[q.id]!==undefined && !session.revealed[q.id]) reveal();
     else nextQ();
@@ -6709,8 +6954,10 @@ $$(".js-theme").forEach(function(b){ b.addEventListener("click", cycleTheme); })
 $("#mnav").addEventListener("click", function(){ $("#rail").classList.toggle("open"); });
 
 window.addEventListener("beforeunload", function(){
+  /* 바뀐 것이 없는 탭은 쓰지 않는다. 오래 열어 둔 탭이 닫히면서 옛 기록으로 덮는 일을 막는다 */
+  if(!saveT && !session) return;
   if(session && session.key){ session.ts = Date.now(); S.sessions[session.key] = session; }
-  try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){}
+  writeState();
 });
 
 /* 저장해 둔 묶음으로 되돌린다. 잠긴 묶음이면 기억해 둔 암호로 조용히 연다.
@@ -6733,8 +6980,11 @@ bootBank(function(){
   restoreFileHandle();
   vdRestoreDir();
   var hv = viewFromHash();          /* #/2020/… · #/2013/… · #/dm/… 로 열었으면 그 화면부터 */
-  if(hv){ view = hv; curMode = modeOf(hv); catLast[catOf(curMode).id] = curMode; }
-  render();
+  if(hv && modeOf(hv) === "bank") openHash(hv);
+  else{
+    if(hv){ view = hv; curMode = modeOf(hv) || curMode; catLast[catOf(curMode).id] = curMode; }
+    render();
+  }
   if(syncOn() && sync.auto) syncNow(true);
 });
 };
