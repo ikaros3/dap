@@ -199,7 +199,7 @@ body.rail-open{overflow:hidden}
 .side-card.sun{background:var(--sun)}
 .side-card.sun strong{color:var(--sun-ink)}
 .side-card:hover{box-shadow:inset 0 0 0 2px var(--accent)}
-/* 과목별 막대 — 세로선이 과락 기준 */
+/* 과목별 막대 — 검은 세로선이 과락 기준, 노란 세로선이 설정의 목표 점수 */
 .subs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 40px}
 .subs.s3{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .sub-row{display:block;width:100%;text-align:left;padding:14px 0 16px;border-bottom:1px solid var(--line)}
@@ -212,6 +212,12 @@ button.sub-row:hover .sub-top span{text-decoration:underline;text-underline-offs
 .cutbar i{display:block;height:100%;border-radius:6px;background:var(--bar)}
 .low .cutbar i{background:var(--bar-low)}
 .cutbar::after{content:"";position:absolute;left:40%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink)}
+/* 테두리(바탕색)가 있어야 파란 막대 위에서도, 옅은 빈 막대 위에서도 보인다 */
+.cutbar u{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;background:var(--star);box-shadow:0 0 0 1px var(--bg)}
+.cut-key{white-space:nowrap}
+.cut-key::before{content:"";display:inline-block;width:2px;height:1em;margin-right:6px;vertical-align:-.15em;background:var(--ink)}
+.cut-key + .cut-key{margin-left:14px}
+.cut-key.goal::before{width:3px;background:var(--star)}
 .linkgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
 .linkcard{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px;padding:12px 20px;border-radius:16px;background:var(--surface-2);text-align:left}
 .linkcard:hover{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -2325,13 +2331,18 @@ function head(eb, t, sub, act){
     (act ? '<div class="btn-row">'+act+'</div>' : '')+'</div>';
 }
 function heroBar(p, note){ return '<div class="hero-bar"><i style="width:'+p+'%"></i></div><div class="hero-note">'+note+'</div>'; }
-/* 과목별 막대. rows = [{ ch, name, p(정답률 또는 null), note }]. 세로선은 과락 기준 40% */
+/* 과목별 막대. rows = [{ ch, name, p(정답률 또는 null), note }]. 세로선은 과락 기준 40% 와 목표 점수.
+   목표는 60점 만점의 점수로 저장되므로 만점 대비 비율로 바꿔 긋는다 */
+function goalPct(){ return Math.min(100, S.settings.target/TOTAL_SCORE*100); }
+function cutNote(target){
+  return '<span class="note"><span class="cut-key">과락 기준 40%</span><span class="cut-key goal">목표 '+target+'점('+Math.round(goalPct())+'%)</span></span>';
+}
 function subBars(rows, cls){
   return '<div class="subs'+(cls ? ' '+cls : '')+'">'+rows.map(function(r){
     var low = r.p !== null && r.p < 60, tag = r.go ? "button" : "div";
     return '<'+tag+' class="sub-row'+(low ? ' low' : '')+'"'+(r.go ? ' data-go="chapter" data-ch="'+r.ch+'"' : '')+'>'+
       '<span class="sub-top"><span>'+esc(r.name)+'</span><em>'+(r.p === null ? '–' : r.p+'%')+'</em></span>'+
-      '<span class="cutbar"><i style="width:'+(r.p || 0)+'%"></i></span><span class="sub-note">'+r.note+'</span></'+tag+'>';
+      '<span class="cutbar"><i style="width:'+(r.p || 0)+'%"></i><u style="left:'+goalPct()+'%"></u></span><span class="sub-note">'+r.note+'</span></'+tag+'>';
   }).join("")+'</div>';
 }
 /* 순차 학습은 세션 밖에서 푼 것까지 센다 — 위치를 잡는 기준(firstUnsolved)과 같다 */
@@ -2371,7 +2382,7 @@ function viewDash(){
       '<span>'+(!last ? '아직 응시하지 않았습니다' : examFails(last).length ? '과락 과목이 있습니다' : gap > 0 ? '목표 '+examTarget(last)+'점까지 '+gap+'점' : '목표 '+examTarget(last)+'점을 넘었습니다')+'</span></button>'+
     '<button class="side-card" data-go="wrong"><b>오답노트</b><strong>'+wrong.length+'문항</strong><span>'+(top ? top+'과목에 '+by[top]+'문항이 몰려 있습니다' : '남은 오답이 없습니다')+'</span></button>'+
     '<button class="side-card" data-go="review"><b>복습 큐</b><strong>'+due+'문항</strong><span>'+(due ? '복습할 때가 된 문항' : '지금 복습할 문항이 없습니다')+'</span></button></div>';
-  h += '<section class="sec"><div class="sec-h"><h2>과목별 합격 준비도</h2><span class="note">세로선은 과락 기준 40%</span></div>'+
+  h += '<section class="sec"><div class="sec-h"><h2>과목별 합격 준비도</h2>'+cutNote(S.settings.target)+'</div>'+
     subBars(CHLIST.filter(function(c){ return c.count; }).map(function(c){
       var x = chStat(c.id);
       return { ch:c.id, name:c.name, go:1, p:x.tries ? x.acc : null,
@@ -3124,7 +3135,7 @@ function viewResult(){
     '<div class="score"><div class="score-big">'+e.score.toFixed(1)+'<small>/ '+max+'점</small></div>'+
     '<div class="score-bar"><i style="width:'+Math.min(100, e.score/max*100)+'%"></i><u style="left:'+(target/max*100)+'%"><span>목표 '+target+'점</span></u></div>'+
     '<p class="hero-note" style="margin:0">'+e.count+'문항 중 '+e.correct+'문항 정답'+(skip ? ' · 미응답 '+skip+'문항' : '')+' · '+Math.floor(e.dur/60)+'분 '+(e.dur%60)+'초</p></div></div>';
-  h += '<section class="sec"><div class="sec-h"><h2>과목별 결과</h2><span class="note">세로선은 과락 기준 40%</span></div>'+
+  h += '<section class="sec"><div class="sec-h"><h2>과목별 결과</h2>'+cutNote(target)+'</div>'+
     subBars(CHLIST.filter(function(c){ return e.byCh[c.id] && e.byCh[c.id].count; }).map(function(c){
       var b = e.byCh[c.id], bad = b.correct/b.count < 0.4;
       return { ch:c.id, name:c.name, p:pct(b.correct, b.count), note:b.count+'문항 중 '+b.correct+'문항 정답 · '+(Math.round(b.correct*PER_Q*10)/10)+'점'+(bad ? ' · 과락' : '') };
