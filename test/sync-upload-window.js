@@ -34,7 +34,7 @@ const ctx = {
     writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
     saveSync: () => {}, syncOn: () => true,
   liveSessions: () => [], overall: () => ({ seen: 0 }), wrongIds: () => [], bookmarkIds: () => [],
-  fmtDate: () => '', firstUnsolved: () => 0,
+  fmtDate: () => '', offNow: () => false, firstUnsolved: () => 0,
   msgs: [], scheduled: false,
   gistRead: ok => ok(gist.text),
   /* PATCH 는 보낸 내용을 저장하되, 응답이 오기 직전에 사용자가 한 문항을 더 푼다 */

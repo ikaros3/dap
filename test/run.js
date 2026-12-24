@@ -10,6 +10,8 @@ const SUITES = [
   ['구문 검사',                'test/syntax.js'],
   ['문제은행 빌드',            'test/bank-build.js'],
   ['로더 단독 실행',            'test/loader-scope.js'],
+  ['묶음 나중에 읽기',         'test/lazy-bank.js'],
+  ['오프라인',                 'test/offline.js'],
   ['문항 팩 형식',             'test/pack-format.js'],
   ['세션 이어풀기',            'test/session-resume.js'],
   ['두 탭·저장',               'test/store-tabs.js'],

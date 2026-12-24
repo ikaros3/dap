@@ -1,0 +1,16 @@
+{
+  "name": "DAPath — DAP 자격 학습",
+  "short_name": "DAPath",
+  "description": "DAP 자격검정 이론과 문제은행",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1D3FBB",
+  "theme_color": "#1D3FBB",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

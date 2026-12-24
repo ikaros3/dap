@@ -46,7 +46,9 @@ window.DAP_MANIFEST = {
 
   /* 읽어들일 팩 파일 목록 (data/ 기준, 나열 순서대로 로딩)
        collection : 어느 묶음에 속하는지 (기본값 "core")
-       optional   : true 면 파일이 없어도 건너뛴다 (로컬 전용 팩) */
+       optional   : true 면 파일이 없어도 건너뛴다 (로컬 전용 팩)
+       later      : true 면 첫 화면을 띄운 뒤에 읽는다. 지난번에 쓰던 묶음이면 처음부터 읽는다.
+                    묶음 하나의 파일은 모두 같게 둔다 */
   files: [
     { file: "1.전사아키텍처이해.core.js",      collection: "core" },
     { file: "1.전사아키텍처이해.extra.js",     collection: "core" },
@@ -69,7 +71,7 @@ window.DAP_MANIFEST = {
 
     { file: "practice.e1.js",  collection: "practice" },                    /* 평문 — 암호 없이 바로 */
 
-    { file: "dap2013.js",      collection: "dap2013" },                    /* 평문 — 암호 없이 바로 */
+    { file: "dap2013.js",      collection: "dap2013", later: true },      /* 그림까지 들어 있어 크다 — 첫 화면을 띄운 뒤에 읽는다 */
 
     { file: "1.전사아키텍처이해.v2.js", collection: "v2" },
     { file: "2.데이터요건분석.v2.js", collection: "v2" },

@@ -33,7 +33,7 @@ const ctx = {
     writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
     saveSync: () => {}, syncOn: () => true,
   liveSessions: () => [], overall: () => ({ seen: 0 }), wrongIds: () => [], bookmarkIds: () => [],
-  fmtDate: () => '', firstUnsolved: () => 0,
+  fmtDate: () => '', offNow: () => false, firstUnsolved: () => 0,
   msgs: [],
   /* 읽기 응답이 돌아오기 직전에 사용자가 한 문항을 푼다 */
   gistRead: ok => { if (ctx.duringRead) { ctx.duringRead(); ctx.duringRead = null; } ok(gist.text); },

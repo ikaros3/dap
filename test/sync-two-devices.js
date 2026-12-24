@@ -38,7 +38,7 @@ function makeDevice(name) {
     writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
     saveSync: () => {}, syncOn: () => true,
     liveSessions: () => [], overall: () => ({ seen: 0 }), wrongIds: () => [], bookmarkIds: () => [],
-    fmtDate: () => '', firstUnsolved: () => 0,
+    fmtDate: () => '', offNow: () => false, firstUnsolved: () => 0,
     msgs: [],
     /* 네트워크 대역 — 공유 Gist 를 동기적으로 읽고 쓴다 */
     gistRead: (ok) => ok(gist.text),

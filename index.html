@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1D3FBB">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
 <title>DAPath</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%231D3FBB'/%3E%3Cpath d='M10 29H17V20H24V12H29' fill='none' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='30' cy='12' r='4.5' fill='%23FFD34D'/%3E%3C/svg%3E">
 <style>
@@ -102,6 +104,13 @@ a{color:var(--accent-ink)}
 .cat-tab[aria-current="true"]::after{content:"";position:absolute;left:0;right:0;bottom:4px;height:3px;border-radius:2px;background:var(--yellow)}
 .top-tools{margin-left:auto; display:flex; align-items:center; gap:8px; flex:none}
 .top-tools button{min-height:44px;padding:0 10px;display:flex;align-items:center;gap:8px;font-size:calc(14.5px * var(--fs));font-weight:600;border-radius:10px}
+.top-tools .net{color:var(--hero-sub);font-weight:500}
+.top-tools .net::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--yellow)}
+.off-bar{background:var(--yellow);color:var(--on-yellow);text-align:center;padding:8px 16px;font-size:calc(14px * var(--fs));font-weight:600}
+.sd-off{display:grid;place-content:center;text-align:center;min-height:240px;padding:24px;border-radius:var(--radius);background:var(--surface-2);color:var(--muted)}
+.sd-off b{display:block;color:var(--ink);font-size:calc(17px * var(--fs))}
+.off-row{align-items:center}
+.off-row .meter-track{margin-top:8px;max-width:360px}
 .top-tools button:hover{background:var(--hero-2)}
 #mnav{display:none;min-width:44px;justify-content:center}
 
@@ -148,7 +157,7 @@ body.rail-open{overflow:hidden}
 /* ---- 본문 ---- */
 .main{max-width:calc(var(--wrap) + 2 * var(--gut)); margin:0 auto; padding:0 var(--gut) 88px; min-height:60vh}
 /* 머리띠 — 본문 안에 있지만 화면 양끝까지 칠한다 */
-.page-head,.note-crumb{background:var(--hero); color:var(--hero-ink); box-shadow:0 0 0 100vmax var(--hero); clip-path:inset(0 -100vmax)}
+.page-head,.note-crumb{margin-top:-1px;background:var(--hero); color:var(--hero-ink); box-shadow:0 0 0 100vmax var(--hero); clip-path:inset(0 -100vmax)}
 .page-head{display:flex; align-items:flex-end; justify-content:space-between; gap:18px 40px; flex-wrap:wrap; padding:22px 0 34px; margin-bottom:30px}
 .page-head > div:first-child{flex:1 1 420px;min-width:0}
 .page-head .dm-id{color:var(--yellow)}
@@ -260,7 +269,7 @@ button.launch-card:hover{box-shadow:inset 0 0 0 2px var(--accent)}
 .launch-card .btn:hover{background:var(--accent-soft)}
 
 /* ============ 풀이 ============ */
-body[data-view="quiz"] .topbar,body[data-view="quiz"] .subwrap,body[data-view="quiz"] .m-bar{display:none}
+body[data-view="quiz"] .off-bar,body[data-view="quiz"] .topbar,body[data-view="quiz"] .subwrap,body[data-view="quiz"] .m-bar{display:none}
 body[data-view="quiz"] .main{padding-bottom:0}
 .qz{display:grid;grid-template-columns:minmax(0,1fr) 346px;grid-template-rows:auto 1fr auto;column-gap:48px;min-height:100vh;min-height:100dvh}
 .qz-hero{grid-column:1/-1;background:var(--hero);color:var(--hero-ink);box-shadow:0 0 0 100vmax var(--hero);clip-path:inset(0 -100vmax);padding-bottom:28px;margin-bottom:24px}
@@ -993,12 +1002,14 @@ mark.hl-card{padding:1px 3px}
     </div>
     <nav class="cat-tabs" id="catTabs" aria-label="카테고리"></nav>
     <div class="top-tools">
+      <button class="net t-pc" id="netTag" data-go="settings" hidden></button>
       <button class="js-theme t-pc" title="테마 전환 (시스템 · 라이트 · 다크)" aria-label="테마 전환">◐</button>
       <button class="t-pc" data-go="settings">설정</button>
       <button id="mnav" aria-label="메뉴" aria-expanded="false" aria-controls="rail"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
     </div>
   </div>
 </header>
+<div class="off-bar" id="offBar" role="status" hidden></div>
 <div class="subwrap"><div class="subnav" id="subnav"></div></div>
 
 <div class="rail-back" id="railBack"></div>
@@ -1032,18 +1043,21 @@ var BASE = "data/";
 var packs = [];
 
 var blobs = [];
+var allFiles = [], bankWait = {};      /* manifest 의 파일 전부 · 읽고 있는 묶음의 대기자 */
+/* 지금 실행 중인 팩 파일이 속한 묶음. 여러 파일을 한꺼번에 받으므로 script 요소에 적어 둔 것을 본다 */
+function colNow(){ var el = document.currentScript; return (el && el.dapCol) || window.DAP_BANK._col; }
 window.DAP_BANK = {
   _col: "core",                 /* 로더가 파일마다 바꿔 준다 */
   add: function(pack){
     if(!pack || !pack.questions || !pack.questions.length) return;
-    pack.collection = pack.collection || window.DAP_BANK._col;
+    pack.collection = pack.collection || colNow();
     packs.push(pack);
   },
   /* 암호화된 팩. 내용은 잠긴 채로 두고, 앱에서 암호를 받아 풀 때 문항이 된다.
      { collection, salt, iv, data } — data 는 AES-GCM 암호문(base64) */
   addEncrypted: function(blob){
     if(!blob || !blob.data) return;
-    blob.collection = blob.collection || window.DAP_BANK._col;
+    blob.collection = blob.collection || colNow();
     blobs.push(blob);
   }
 };
@@ -1076,7 +1090,7 @@ window.DAP_FONT = function(id){
   fontIn[id] = true;
   var l = document.createElement("link");
   l.rel = "stylesheet"; l.href = FONT_CSS[id];
-  if(/googleapis/.test(l.href) === false) l.crossOrigin = "anonymous";
+  l.crossOrigin = "anonymous";      /* 오프라인에 받아 두려면 필요하다 */
   document.head.appendChild(l);
 };
 
@@ -1095,31 +1109,27 @@ window.DAP_FONT = function(id){
   }catch(e){ window.DAP_FONT(fid); }
 })();
 
-/* ---- 스크립트 순차 로딩 ---- */
-function loadScript(src, ok, no){
+/* ---- 스크립트 로딩 ----
+   한꺼번에 받고 적힌 순서대로 실행한다(async=false). 하나씩 기다리면 느린 연결에서 파일 수만큼 왕복이 쌓인다 */
+function loadScript(src, ok, no, col){
   var el = document.createElement("script");
   el.src = src;
   el.charset = "UTF-8";          /* 한글 깨짐 방지 */
   el.async = false;
+  el.dapCol = col || "";
   el.onload = function(){ ok(); };
   el.onerror = function(){ no(src); };
   document.head.appendChild(el);
 }
-function loadSeq(list, onEach, done, no){
-  var i = 0;
-  (function step(){
-    if(i >= list.length) return done();
-    var it = list[i];
+/* bad = 못 읽은 묶음 { id: true }. optional 파일은 없어도 넘어간다 */
+function loadAll(list, onEach, done){
+  var n = 0, bad = {};
+  if(!list.length) return done(bad);
+  list.forEach(function(it){
+    var step = function(){ n++; onEach(n, list.length, it.src); if(n === list.length) done(bad); };
     window.DAP_BANK._col = it.col;
-    loadScript(it.src,
-      function(){ i++; onEach(i, list.length, it.src); step(); },
-      function(src){
-        /* optional 팩은 없어도 넘어간다 — 로컬 전용 묶음이 배포본에서 빠져도
-           앱 전체가 멈추지 않도록 하기 위한 것이다. */
-        if(it.optional){ i++; onEach(i, list.length, it.src); step(); return; }
-        no(src);
-      });
-  })();
+    loadScript(it.src, step, function(){ if(!it.optional) bad[it.col] = it.src; step(); }, it.col);
+  });
 }
 
 var HINT =
@@ -1143,18 +1153,41 @@ function startPacks(){
   }
   var files = M.files.map(function(f){
     if(typeof f === "string") return { src: BASE + f, col:"core", optional:false };
-    return { src: BASE + (f.file || f.path || ""), col: f.collection || "core", optional: !!f.optional };
+    return { src: BASE + (f.file || f.path || ""), col: f.collection || "core", optional: !!f.optional, later: !!f.later };
   });
+  allFiles = files;
+  /* 큰 묶음(later)은 첫 화면을 띄운 뒤에 읽는다. 지난번에 쓰던 묶음이면 처음부터 읽는다 */
+  var last = "";
+  try{ last = (JSON.parse(localStorage.getItem("dap750:v1")).settings || {}).bank || ""; }catch(e){}
+  files = files.filter(function(f){ return !f.later || f.col === last; });
   progress(0, files.length + 1, "문제은행 " + files.length + "개 파일을 읽는 중…");
-  loadSeq(files,
-    function(done, total, src){
-      progress(done, total + 1, String(src).replace(BASE, "") + " (" + done + "/" + total + ")");
-    },
-    function(){ assemble(M); },
-    function(src){
-      fail(src + " 를 불러오지 못했습니다.", HINT);
+  loadAll(files,
+    function(done, total){ progress(done, total + 1, "문항을 불러오는 중… " + Math.round(done/total*100) + "%"); },
+    function(bad){
+      /* 기본 묶음이 없으면 시작할 수 없다. 다른 묶음은 비워 두고 나중에 다시 읽는다(오프라인에서 받아 두지 않은 묶음) */
+      var first = (M.collections && M.collections[0] && M.collections[0].id) || "core";
+      if(bad[first]){ fail(bad[first] + " 를 불러오지 못했습니다.", HINT); return; }
+      dropPacks(bad);
+      assemble(M);
     });
 }
+/* 묶음의 파일 하나라도 빠지면 그 묶음은 통째로 버린다 — 문항이 모자라면 모의고사 세트가 달라진다 */
+function dropPacks(ids){
+  packs = packs.filter(function(p){ return !ids[p.collection || "core"]; });
+  blobs = blobs.filter(function(p){ return !ids[p.collection || "core"]; });
+}
+/* 아직 안 읽은 묶음을 읽는다. 앱이 쓴다 — ok(묶음) / no() */
+window.DAP_LOAD_BANK = function(id, ok, no){
+  if(bankWait[id]){ bankWait[id].push([ok, no]); return; }
+  bankWait[id] = [[ok, no]];
+  var M = window.DAP_MANIFEST, only = {}; only[id] = true; dropPacks(only);
+  loadAll(allFiles.filter(function(f){ return f.col === id; }), function(){}, function(bad){
+    var cbs = bankWait[id]; delete bankWait[id];
+    var def = (M.collections || []).filter(function(d){ return d.id === id; })[0];
+    var b = !bad[id] && def ? makeBank(M, def) : null;
+    cbs.forEach(function(c){ if(b) c[0](b); else if(c[1]) c[1](); });
+  });
+};
 
 /* ---- 조립 ----
    묶음(collection)마다 독립된 문제은행을 만든다. 묶음이 다르면 문항도, 모의고사
@@ -1281,22 +1314,12 @@ function assemble(M){
 
   var banks = [];
   defs.forEach(function(def){
-    var mine  = packs.filter(function(p){ return (p.collection || "core") === def.id; });
-    var mineE = blobs.filter(function(p){ return (p.collection || "core") === def.id; });
-    if(mine.length){
-      var b = buildBank(M, def, mine);
-      if(b.questions.length){ banks.push(b); return; }
-    }
-    if(mineE.length){
-      /* 잠긴 묶음 — 앱에서 암호를 넣으면 그때 문항이 채워진다 */
-      banks.push({
-        id: def.id, name: def.name || def.id, note: def.note || "",
-        exam: M.exam || { perQuestion:0.8, totalQuestions:75, totalScore:60 },
-        chapters: [], questions: [], sets: [],
-        locked: true, blobs: mineE,
-        loaded: { packs:0, dupes:0, orphans:0 }
-      });
-    }
+    var b = makeBank(M, def);
+    /* 아직 안 읽었거나 못 읽은 묶음 — 자리만 둔다. 앱이 DAP_LOAD_BANK 로 채운다 */
+    if(!b && allFiles.some(function(f){ return f.col === def.id && !f.optional; }))
+      b = { id: def.id, name: def.name || def.id, note: def.note || "", exam: M.exam, chapters: [], questions: [], sets: [],
+            pending: true, loaded: { packs:0, dupes:0, orphans:0 } };
+    if(b) banks.push(b);
   });
 
   if(!banks.filter(function(b){ return b.questions.length || b.locked; }).length){
@@ -1312,6 +1335,26 @@ function assemble(M){
   window.DAP = banks[0];         /* 앱이 시작하면서 저장된 선택으로 바꾼다 */
 
   boot();
+}
+/* 읽은 팩으로 묶음 하나를 만든다. 팩이 없으면 null */
+function makeBank(M, def){
+    var mine  = packs.filter(function(p){ return (p.collection || "core") === def.id; });
+    var mineE = blobs.filter(function(p){ return (p.collection || "core") === def.id; });
+    if(mine.length){
+      var b = buildBank(M, def, mine);
+      if(b.questions.length) return b;
+    }
+    if(mineE.length){
+      /* 잠긴 묶음 — 앱에서 암호를 넣으면 그때 문항이 채워진다 */
+      return {
+        id: def.id, name: def.name || def.id, note: def.note || "",
+        exam: M.exam || { perQuestion:0.8, totalQuestions:75, totalScore:60 },
+        chapters: [], questions: [], sets: [],
+        locked: true, blobs: mineE,
+        loaded: { packs:0, dupes:0, orphans:0 }
+      };
+    }
+    return null;
 }
 
 /* 앱 스크립트는 문서 뒤쪽에 있으므로, 아직 파싱되지 않았으면 기다렸다가 시작한다 */
@@ -1352,6 +1395,7 @@ function bankById(id){
 }
 function useBank(id){
   var b = bankById(id) || BANKS[0];
+  if(b.pending) b = BANKS[0];    /* 아직 못 읽은 묶음 */
   DAP = window.DAP = b;
   CHLIST = DAP.chapters;
   CH = {}; CHLIST.forEach(function(c){ CH[c.id]=c; });
@@ -1962,7 +2006,7 @@ function pickBank(){
     BANKS.map(function(b){
       var n = b.questions.length, seen = b.questions.filter(function(q){ return st(q.id); }).length;
       return '<button class="linkcard" data-v="'+esc(b.id)+'"'+(b.id === DAP.id ? ' aria-current="true"' : '')+'><span>'+esc(b.name)+
-        '<small>'+(b.locked ? '암호가 필요합니다' : n+'문항 · '+(seen ? seen+'문항 풀이' : '아직 풀지 않음'))+'</small></span>'+(b.id === DAP.id ? ico("check") : '')+'</button>';
+        '<small>'+(b.locked ? '암호가 필요합니다' : b.pending ? esc(b.note) : n+'문항 · '+(seen ? seen+'문항 풀이' : '아직 풀지 않음'))+'</small></span>'+(b.id === DAP.id ? ico("check") : '')+'</button>';
     }).join("")+'</div>', [{ v:"", t:"닫기" }], function(id){ if(id) openBank(id); });
 }
 
@@ -2061,9 +2105,24 @@ function unlockBank(bank, pw, ok, err){
 }
 
 /* 묶음을 고를 때 잠겨 있으면 암호를 받는다 */
+/* 나중에 읽는 묶음(큰 묶음, 오프라인에서 못 읽은 묶음)을 채운다 */
+function fillBank(id, ok, no){
+  window.DAP_LOAD_BANK(id, function(nb){
+    for(var k=0;k<BANKS.length;k++) if(BANKS[k].id === id && BANKS[k].pending) BANKS[k] = nb;
+    BANK_OF_Q = null; stampExamBanks();      /* 이제 이 묶음의 응시 기록을 가려낼 수 있다 */
+    if(view.name === "note"){ var el = $(".note-quiz"), t = document.createElement("div"); t.innerHTML = noteQuizCard(view.ch, view.c, view.s, noteEd()); if(el && t.firstChild) el.replaceWith(t.firstChild); }
+    if(ok) ok();
+  }, no);
+}
+function fillBanks(){ BANKS.forEach(function(b){ if(b.pending) fillBank(b.id); }); }
 function openBank(id){
   var b = bankById(id);
   if(!b) return;
+  if(b.pending){
+    toast("문항을 불러오는 중…", 20000);
+    fillBank(id, function(){ switchBank(id); }, function(){ toast(offNow() ? "이 묶음은 받아 두지 않아 오프라인에서 열 수 없습니다" : "문항을 불러오지 못했습니다 · 연결을 확인하고 다시 눌러 주세요", 4000); });
+    return;
+  }
   if(!b.locked){ switchBank(id); return; }
 
   var locks = loadLocks();
@@ -2155,7 +2214,7 @@ function viewLockCard(){
   var locked = BANKS.filter(function(b){ return b.locked || b.wasLocked; });
   var locks = loadLocks();
   var h = '<div class="card pad" style="margin-bottom:16px">'+
-    '<h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:4px">잠긴 문제은행</h3>'+
+    '<h3 style="font-size:calc(17px * var(--fs));margin-bottom:4px">잠긴 문제은행</h3>'+
     '<p class="note" style="margin-bottom:12px">외부에서 가져온 문항은 암호로 잠가 둡니다. 저장소와 배포본에는 암호문만 올라가므로, 주소를 알아도 내용을 볼 수 없습니다. <strong>암호는 여기서 직접 정하며 소스 어디에도 적히지 않습니다.</strong></p>';
 
   if(!cryptoOK()){
@@ -2536,7 +2595,7 @@ function viewSettings(){
     '<p class="page-desc">학습 기록은 이 브라우저에 저장됩니다. 기기를 옮기거나 백업할 때는 진도 파일을 쓰세요.</p></div></div>';
 
   /* ── 진도 파일 ── */
-  h += '<div class="card pad" style="margin-bottom:16px"><h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:12px">진도 파일</h3>'+
+  h += '<div class="card pad" style="margin-bottom:16px"><h3 style="font-size:calc(17px * var(--fs));margin-bottom:12px">진도 파일</h3>'+
       '<p class="note">현재 기록: '+o.seen+'문항 풀이 · 오답 '+wrongIds().length+' · 북마크 '+bookmarkIds().length+' · 모의고사 '+examsAsc().length+'회 · 진행 중 세션 '+liveSessions().length+'건 · 형광펜 '+hlLive().length+'개</p>'+
       '<p class="note" style="margin-top:6px">저장 파일: <span class="mono">'+esc(PROGRESS_FILE)+'</span>'+
         (fileLinked() ? ' <span class="chip chip-ok">위치 연결됨</span>' : '')+'</p>'+
@@ -2552,6 +2611,9 @@ function viewSettings(){
   /* ── 진도 동기화 ── */
   h += viewSyncCard();
 
+  /* ── 오프라인 ── */
+  h += '<div id="offCard">'+viewOffCard()+'</div>';
+
   /* ── 원고 편집 (관리자) ── */
   h += viewAdminCard();
 
@@ -2560,7 +2622,7 @@ function viewSettings(){
 
   /* ── 화면 · 폰트 ── */
   h += '<div class="card pad" style="margin-bottom:16px">'+
-    '<h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:4px">화면 · 폰트</h3>'+
+    '<h3 style="font-size:calc(17px * var(--fs));margin-bottom:4px">화면 · 폰트</h3>'+
     '<p class="note" style="margin-bottom:12px">선택하면 즉시 적용되고 그대로 저장됩니다. 화면에 출력되는 모든 텍스트에 반영됩니다.</p>'+
     '<div class="grid2">'+
       '<div><div class="eyebrow" style="margin-bottom:8px">본문 글꼴</div><div class="font-opts">'+
@@ -2592,7 +2654,7 @@ function viewSettings(){
 
   /* ── 시험 설정 ── */
   h += '<div class="grid2">'+
-    '<div class="card pad"><h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:12px">시험 설정</h3>'+
+    '<div class="card pad"><h3 style="font-size:calc(17px * var(--fs));margin-bottom:12px">시험 설정</h3>'+
       '<div style="display:flex;gap:14px;flex-wrap:wrap">'+
       '<label class="field">모의고사 제한 시간(분)<input type="number" id="setTimer" min="10" max="240" value="'+S.settings.timerMin+'"></label>'+
       '<label class="field">목표 점수('+TOTAL_SCORE+'점 만점)<input type="number" id="setTarget" min="1" max="'+TOTAL_SCORE+'" step="'+PER_Q+'" value="'+S.settings.target+'"></label>'+
@@ -2601,7 +2663,7 @@ function viewSettings(){
     '</div>';
 
   /* ── 문제은행 구성 ── */
-  h += '<div class="card pad" style="margin-top:16px"><h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:10px">문제은행 구성</h3>'+
+  h += '<div class="card pad" style="margin-top:16px"><h3 style="font-size:calc(17px * var(--fs));margin-bottom:10px">문제은행 구성</h3>'+
     '<p class="note" style="margin-bottom:12px"><span class="mono">data/</span> 폴더의 팩 파일에서 읽어옵니다. 과목별로 팩을 더 넣으면 문항 수와 모의고사 세트 수가 자동으로 늘어납니다. 방법은 <span class="mono">data/README.md</span> 참고.</p>'+
     '<div class="tblwrap"><table class="tbl"><thead><tr><th>과목</th><th>과목명</th><th style="text-align:right">문항</th><th>구성 팩</th></tr></thead><tbody>';
   CHLIST.forEach(function(c){
@@ -2615,7 +2677,7 @@ function viewSettings(){
   h += '</tbody></table></div></div>';
 
   /* ── 단축키 ── */
-  h += '<div class="card pad" style="margin-top:16px"><h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:10px">키보드 단축키</h3>'+
+  h += '<div class="card pad" style="margin-top:16px"><h3 style="font-size:calc(17px * var(--fs));margin-bottom:10px">키보드 단축키</h3>'+
     '<p class="note"><span class="kbd">1</span>~<span class="kbd">4</span> 보기 선택 · <span class="kbd">Enter</span> 다음 문항 · '+
     '<span class="kbd">←</span> <span class="kbd">→</span> 이동 · <span class="kbd">B</span> 북마크 · <span class="kbd">E</span> 해설 열기</p></div>';
 
@@ -3122,6 +3184,7 @@ function noteSubjects(){
   return ((window.DAP_MANIFEST && window.DAP_MANIFEST.chapters) || CHLIST).map(function(c){ return { id:c.id, name:c.name }; });
 }
 /* 과목 파일을 한 번만 읽는다. 실패하면 다시 시도하지 않는다 — render 가 되부르며 맴돌지 않게 */
+function lostMsg(what, file){ return offNow() ? josa(what, "은", "는") + " 받아 두지 않아 오프라인에서 열 수 없습니다" : what + " 파일을 불러오지 못했습니다 · " + file; }
 function loadNotes(ch, done, ed){
   var k = nk(ed, ch);
   if(NOTES[k] || !NOTE_FILES[k] || NOTE_FAIL[k]){ if(done) done(); return; }
@@ -3132,7 +3195,7 @@ function loadNotes(ch, done, ed){
   el.charset = "UTF-8";
   el.onload = el.onerror = function(){
     var cbs = NOTE_WAIT[k]; delete NOTE_WAIT[k];
-    if(!NOTES[k]){ NOTE_FAIL[k] = true; toast("내용정리 파일을 불러오지 못했습니다 · " + NOTE_FILES[k]); }
+    if(!NOTES[k]){ NOTE_FAIL[k] = true; toast(lostMsg("이 과목 이론", NOTE_FILES[k])); }
     cbs.forEach(function(f){ f(); });
   };
   document.head.appendChild(el);
@@ -3426,6 +3489,8 @@ function viewNote(){
   var ch = view.ch, c = view.c, s = view.s;
   if(!needNotes([ch])) return '<div class="card"><div class="empty"><b>내용정리를 불러오는 중…</b></div></div>';
   var E = noteEd(), b = noteBook(ch), here = b && noteFind(ch, c, s);
+  if(!b && NOTE_FAIL[nk("", ch)]) return head(esc(E.title), "이론을 불러오지 못했습니다", '<p class="page-desc">'+(offNow() ? '오프라인이고 이 자료를 받아 두지 않았습니다. 인터넷에 연결한 뒤 설정에서 받아 두면 다음부터는 연결 없이 볼 수 있습니다.' : '연결을 확인하고 다시 시도하세요.')+'</p>',
+    '<button class="btn btn-lg btn-primary" data-act="retryload">다시 시도</button>');
   if(!here) return '<div class="card"><div class="empty"><b>해당 절이 없습니다</b>'+
     '<button class="btn" data-go="notes" style="margin-top:12px">'+esc(E.title)+' 개요로</button></div></div>';
   var C = here.C, Sx = here.S, read = noteRead(ch, c, s);
@@ -3521,9 +3586,9 @@ function nedLocalPut(k, book){
 /* 설정 화면의 카드 */
 function viewAdminCard(){
   var h = '<div class="card pad" style="margin-bottom:16px">'+
-    '<h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:4px">원고 편집 (관리자) '+
+    '<h3 style="font-size:calc(17px * var(--fs));margin-bottom:4px">원고 편집 (관리자) '+
       (adminOn() ? '<span class="chip chip-ok">켜짐</span>' : '<span class="chip">꺼짐</span>')+'</h3>'+
-    '<p class="note" style="margin-bottom:12px">켜 두면 2020·2013 Edition 절 화면의 항마다 [✎ 고치기]가 생깁니다. 고친 원고는 다시 빌드되어 저장소 <span class="mono">'+ADMIN_REPO+'</span> 에 바로 커밋됩니다.</p>';
+    '<p class="note" style="margin-bottom:12px">켜 두면 2020·2013 Edition 절 화면의 항마다 [고치기]가 생깁니다. 고친 원고는 다시 빌드되어 저장소 <span class="mono">'+ADMIN_REPO+'</span> 에 바로 커밋됩니다.</p>';
   if(adminOn()){
     h += (admin.login ? '<p class="note">GitHub 계정: <span class="mono">'+esc(admin.login)+'</span></p>' : '')+
       '<p class="note" id="adminMsg" style="margin-top:6px;min-height:1.2em">'+esc(adminMsg)+'</p>'+
@@ -3945,7 +4010,12 @@ function renderNoteRail(){
       '<span class="nt-caret">'+(on ? '▶' : '')+'</span><span class="nt-rom">'+ROMAN[sub.id]+'</span><span class="chap-name">'+esc(sub.name)+'</span>'+
       (on ? '<span class="nav-count">'+(cnt ? cnt.done+'/'+cnt.total : '')+'</span>' : '<span class="nt-soon">'+esc(E.none)+'</span>')+'</button>';
     if(open){
-      if(!b){ loadNotes(sub.id, renderRail, E.id); return h + '<div class="nt-tree"><div class="nt-ch">불러오는 중…</div></div>'; }
+      if(!b){
+        /* 못 읽은 과목은 다시 부르지 않는다 — loadNotes 가 그 자리에서 renderRail 을 되불러 끝없이 돈다 */
+        var lost = NOTE_FAIL[nk("", sub.id)];
+        if(!lost) loadNotes(sub.id, renderRail, E.id);
+        return h + '<div class="nt-tree"><div class="nt-ch">'+(lost ? '불러오지 못했습니다' : '불러오는 중…')+'</div></div>';
+      }
       h += '<div class="nt-tree">';
       b.chapters.forEach(function(C){
         h += '<div class="nt-ch">'+C.no+'장 '+esc(C.title)+'</div>';
@@ -4076,7 +4146,7 @@ function loadDm(done){
     cbs.forEach(function(f){ f(); });
   }
   el.onload = el.onerror = function(){
-    if(!DM){ DM_FAIL = true; toast("실기 문제 파일을 불러오지 못했습니다 · " + DM_FILE); fin(); return; }
+    if(!DM){ DM_FAIL = true; toast(lostMsg("모델링 실기", DM_FILE)); fin(); return; }
     if(!DM_EX_FILE){ fin(); return; }
     /* 예시 답안은 없어도 문제는 보인다 — 실패해도 조용히 넘어간다 */
     var ex = document.createElement("script");
@@ -4152,7 +4222,7 @@ function viewDmHome(){
     '<p class="page-desc">요구 사항 지문을 읽고 직접 모델을 그려 본 뒤, 모범 답안 ERD 와 비교합니다. '+
     '기초부터 특급까지 단계별로 나뉘어 있고, ERD 는 눌러서 크게 볼 수 있습니다.</p></div></div>';
   if(!needDm()) return h + '<div class="card"><div class="empty"><b>실기 문제를 불러오는 중…</b></div></div>';
-  if(!DM) return h + '<div class="card"><div class="empty"><b>실기 문제를 불러오지 못했습니다</b>data/manifest.js 의 dm 항목과 data/dm/dm.js 를 확인하세요.</div></div>';
+  if(!DM) return h + '<div class="card"><div class="empty"><b>실기 문제를 불러오지 못했습니다</b>'+(offNow() ? '오프라인이고 이 자료를 받아 두지 않았습니다.' : 'data/manifest.js 의 dm 항목과 data/dm/dm.js 를 확인하세요.')+'</div></div>';
   var c = dmCount();
   h += '<div class="card dm-prog"><div class="sec-head"><span class="sec-title">풀어 본 문제</span><span class="nav-count">'+c.done+' / '+c.total+'</span></div>'+
     '<div class="meter-track"><div class="meter-fill" style="width:'+(c.total ? Math.round(c.done/c.total*100) : 0)+'%"></div></div></div>';
@@ -4911,7 +4981,7 @@ function loadVd(done, quiet){
   el.charset = "UTF-8";
   el.onload = el.onerror = function(){
     var cbs = VD_WAIT; VD_WAIT = null;
-    if(!VD){ VD_FAIL = true; if(!quiet) toast("강의 목록 파일을 불러오지 못했습니다 · " + VD_FILE); }
+    if(!VD){ VD_FAIL = true; if(!quiet) toast(lostMsg("강의 목록", VD_FILE)); }
     cbs.forEach(function(f){ f(); });
   };
   document.head.appendChild(el);
@@ -5033,6 +5103,7 @@ function vdTop(it){
 function vdPlayer(it){
   if(vdLocal(it)) return '<div class="vd-player" data-drive="'+esc(it.drive)+'" data-mode="local">'+
     '<video controls preload="metadata" playsinline title="'+esc(it.title)+'"></video></div>';
+  if(offNow()) return '<div class="sd-off" data-drive="'+esc(it.drive)+'" data-mode="off"><b>동영상 강의는 인터넷 연결이 필요합니다</b>연결되면 여기에 다시 나옵니다.</div>';
   return '<div class="vd-player" data-drive="'+esc(it.drive)+'" data-mode="drive"><iframe src="'+vdUrl(it.drive, true)+'" title="'+esc(it.title)+'" '+
     'allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
 }
@@ -5206,7 +5277,7 @@ function loadSd(done, quiet){
   el.charset = "UTF-8";
   el.onload = el.onerror = function(){
     var cbs = SD_WAIT; SD_WAIT = null;
-    if(!SD){ SD_FAIL = true; if(!quiet) toast("슬라이드 목록 파일을 불러오지 못했습니다 · " + SD_FILE); }
+    if(!SD){ SD_FAIL = true; if(!quiet) toast(lostMsg("슬라이드 목록", SD_FILE)); }
     cbs.forEach(function(f){ f(); });
   };
   document.head.appendChild(el);
@@ -5319,6 +5390,7 @@ function sdViewer(it){
     '<button class="sd-bb sd-zp" data-act="sdzfit" title="화면에 맞춤 (0)">'+sdZoomTxt()+'</button>'+
     '<button class="sd-bb" data-act="sdzin" title="확대 (+) · Ctrl+휠로도 됩니다" aria-label="확대">+</button></span>'+
     '<button class="sd-bb sd-fs" data-act="sdfull" title="전체 화면" aria-label="전체 화면">⛶</button></div></div>';
+  if(offNow()) return '<div class="sd-off" data-drive="'+esc(it.drive)+'" data-mode="off"><b>드라이브 슬라이드는 인터넷 연결이 필요합니다</b>연결되면 여기에 다시 나옵니다.</div>';
   return '<div class="sd-viewer" data-drive="'+esc(it.drive)+'" data-mode="drive"><iframe src="'+vdUrl(it.drive, true)+'" title="'+esc(it.title)+'" '+
     'allow="fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>';
 }
@@ -5992,6 +6064,11 @@ document.addEventListener("click", function(ev){
       renderRail();
       break;
     }
+    case "retryload": retryLoads(); render(); break;
+    case "offget": offGet(t.getAttribute("data-id")); break;
+    case "offstop": if(offJob) offJob.ctl.abort(); break;
+    case "offdel": offDel(t.getAttribute("data-id")); break;
+    case "offclear": offClear(); break;
     case "sdsec": {
       var sq = [+t.getAttribute("data-ch"), +t.getAttribute("data-c"), +t.getAttribute("data-s")];
       loadSd(function(){
@@ -6630,6 +6707,7 @@ function parsePayload(text){
 
 /* 가져오기 → 병합 → 올리기. quiet 면 토스트를 띄우지 않는다. */
 function syncNow(quiet){
+  if(quiet && offNow()) return;
   if(!syncOn()){ if(!quiet) toast("먼저 GitHub 토큰을 연결하세요"); return; }
   /* 이미 돌고 있으면 버리지 말고 뒤로 미룬다. 그냥 돌아서면 그때 밀린 변경이
      다음 조작이 있을 때까지 올라가지 못한다. */
@@ -6845,7 +6923,7 @@ function syncUnlink(){
 function viewSyncCard(){
   var on = syncOn();
   var h = '<div class="card pad" style="margin-bottom:16px">'+
-    '<h3 style="font-size:calc(14.5px * var(--fs));margin-bottom:4px">진도 동기화 '+
+    '<h3 style="font-size:calc(17px * var(--fs));margin-bottom:4px">진도 동기화 '+
       (on ? '<span class="chip chip-ok">연결됨</span>' : '<span class="chip">연결 안 됨</span>')+'</h3>'+
     '<p class="note" style="margin-bottom:12px">비공개 Gist 한 곳에 진도를 모읍니다. PC와 폰에서 같은 토큰·같은 Gist ID 를 연결하면, 어느 기기에서 풀든 기록이 하나로 합쳐집니다.</p>';
 
@@ -7012,6 +7090,173 @@ function setFontScale(v){
   return v;
 }
 
+/* ═══════════ 오프라인 ═══════════
+   앱 화면과 기본 문제은행은 저절로 받아 두고, 나머지는 설정에서 고른 것만 받는다. 저장은 Cache Storage, 꺼내 쓰는 것은 sw.js.
+   Service Worker 는 https 와 localhost 에서만 된다 — 파일로 열었을 때는(file://) 이미 이 기기에 있는 것이라 필요도 없다.
+   그림 목록은 따로 만들지 않고 데이터 파일 안의 "src": "img…" 에서 찾는다. 원고를 고쳐 그림이 늘어도 따로 고칠 것이 없다.
+   mb 는 화면에 보이는 어림값(압축해서 받는 크기). test/offline.js 가 실제와 견준다. */
+var OFF_KEY = "dapath:offline", OFF_DAY = 864e5;
+var OFF_OK = /^https?:$/.test(location.protocol) && "serviceWorker" in navigator && !!window.caches;
+var OFF_PACKS = (function(){
+  var M = window.DAP_MANIFEST || {}, of = function(f){ return (M.files || []).filter(function(x){ return f(x.collection || "core"); }).map(function(x){ return x.file; }); };
+  var nt = function(ed){ return (M.notes || []).filter(function(n){ return (n.ed || "2020") === ed; }).map(function(n){ return n.file; }); };
+  return [
+    { id:"base",    name:"기본 문제은행",            mb:0.3,  js:of(function(c){ return c === "core"; }).concat([M.video, M.slides]) },
+    { id:"ext",     name:"ver 2 문제은행과 연습문제", mb:0.1,  js:of(function(c){ return c !== "core" && c !== "dap2013"; }) },
+    { id:"dap2013", name:"2013 실전문제",            mb:1.2,  js:of(function(c){ return c === "dap2013"; }) },
+    { id:"n2020",   name:"2020 Edition 이론",        mb:19.4, js:nt("2020") },
+    { id:"n2013",   name:"2013 Edition 이론",        mb:17.1, js:nt("2013") },
+    { id:"dm",      name:"모델링 실기",              mb:5.4,  js:[M.dm, M.dmEx] }
+  ].map(function(p){ p.js = p.js.filter(function(f){ return f; }); return p; }).filter(function(p){ return p.js.length; });
+})();
+var offSt = (function(){ try{ return JSON.parse(localStorage.getItem(OFF_KEY)) || {}; }catch(e){ return {}; } })();
+var offJob = null, offMsg = "";
+/* 받침에 맞는 조사 */
+function josa(w, a, b){ var c = w.charCodeAt(w.length-1); return w + (c >= 0xAC00 && c <= 0xD7A3 && (c-0xAC00)%28 ? a : b); }
+function offSave(){ try{ localStorage.setItem(OFF_KEY, JSON.stringify(offSt)); }catch(e){} }
+function offNow(){ return typeof navigator !== "undefined" && navigator.onLine === false; }
+function offPack(id){ return OFF_PACKS.filter(function(p){ return p.id === id; })[0]; }
+function offUrl(f){ return new URL("data/" + f, location.href.split("#")[0]).href; }
+function offCache(id){ return caches.open(id === "base" ? "dapath-app" : "dapath-data"); }
+/* 데이터 파일 안의 그림 — "src": "img/…" 는 그 파일이 있는 과목 폴더가 아니라 data/notes · data/dm 기준이다 */
+function offImgs(f, text){
+  var root = f.split("/")[0] + "/", out = [], re = /"src":\s*"(img[^"]+)"/g, m;
+  if(root === "notes/" || root === "dm/") while((m = re.exec(text))) out.push(root + m[1]);
+  return out;
+}
+/* 자료 하나를 받는다. 데이터 파일은 늘 새로, 그림은 없는 것만 — 그래서 끊겨도 이어 받고, 새 원고를 확인할 때도 이것을 쓴다 */
+function offFetch(p, sig, onStep){
+  var n = p.js.length, k = 0, cache, imgs = [];
+  var step = function(){ k++; onStep(k, n); };
+  var run = function(list, one){           /* 여섯 개씩 함께 */
+    var at = 0, lane = function(){ if(at >= list.length) return Promise.resolve(); return one(list[at++]).then(lane); };
+    return Promise.all([0,1,2,3,4,5].map(lane));
+  };
+  var get = function(url, opt){
+    opt.signal = sig;
+    return fetch(url, opt).then(function(r){ if(!r.ok && r.status !== 404) throw new Error("HTTP " + r.status); return r.ok ? r : null; });
+  };
+  return offCache(p.id).then(function(c){ cache = c;
+    return run(p.js, function(f){
+      return get(offUrl(f), { cache:"no-cache" }).then(function(r){
+        if(!r) throw new Error("파일이 없습니다: " + f);
+        return r.clone().text().then(function(t){ imgs = imgs.concat(offImgs(f, t)); return cache.put(offUrl(f), r); });
+      }).then(step);
+    });
+  }).then(function(){
+    n += imgs.length;
+    return run(imgs, function(f){
+      return cache.match(offUrl(f)).then(function(hit){
+        return hit ? null : get(offUrl(f), {}).then(function(r){ return r && cache.put(offUrl(f), r); });
+      }).then(step);
+    });
+  });
+}
+function offGet(id){
+  var p = offPack(id);
+  if(!OFF_OK || !p) return;
+  if(offJob){ toast("받고 있는 자료가 끝난 뒤에 눌러 주세요"); return; }
+  if(offNow()){ toast("인터넷에 연결한 뒤 받을 수 있습니다"); return; }
+  var job = offJob = { id:id, k:0, n:p.js.length, ctl:new AbortController() };
+  offMsg = ""; offSt[id] = { part:true }; offSave(); offPaint();
+  if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});   /* 저장 공간이 모자라도 지우지 않게 */
+  offFetch(p, job.ctl.signal, function(k, n){ job.k = k; job.n = n; offPaintJob(); }).then(function(){
+    offSt[id] = { at:Date.now() }; offJob = null; offSave(); offPaint();
+    toast(josa(p.name, "을", "를") + " 받았습니다 · 이제 인터넷 없이 볼 수 있습니다", 3500);
+  }, function(e){
+    offJob = null;
+    offMsg = e && e.name === "AbortError" ? "" : e && e.name === "QuotaExceededError" ? "저장 공간이 모자랍니다. 다른 자료를 지운 뒤 다시 받으세요." : "받다가 끊겼습니다. [이어서 받기]를 누르면 남은 것만 받습니다.";
+    offPaint();
+  });
+}
+/* 묶음의 파일인가 — 주소로 가린다(2020 판 그림은 notes/img/, 2013 판은 notes/2013/ 와 notes/img2013/) */
+function offOwn(p, url){
+  var f = decodeURIComponent(url.split("/data/").slice(1).join("/data/"));
+  if(p.id === "n2013") return /^notes\/(img)?2013\//.test(f);
+  if(p.id === "n2020") return /^notes\//.test(f) && !/^notes\/(img)?2013\//.test(f);
+  if(p.id === "dm") return /^dm\//.test(f);
+  return p.js.indexOf(f) >= 0;
+}
+function offDel(id){
+  var p = offPack(id); if(!OFF_OK || !p || offJob) return;
+  offCache(id).then(function(c){ return c.keys().then(function(ks){
+    return Promise.all(ks.filter(function(r){ return offOwn(p, r.url); }).map(function(r){ return c.delete(r); }));
+  }); }).then(function(){ delete offSt[id]; offSave(); offPaint(); toast(josa(p.name, "을", "를") + " 지웠습니다"); });
+}
+function offClear(){
+  if(!OFF_OK || offJob) return;
+  ask("받은 자료를 모두 지울까요?", '<p>앱 화면과 기본 문제은행은 남습니다. 학습 기록은 지우지 않습니다.</p>', [{ v:"ok", t:"모두 지우기", c:"btn-primary" }, { v:"", t:"취소" }], function(v){
+    if(!v) return;
+    caches.delete("dapath-data").then(function(){
+      Object.keys(offSt).forEach(function(k){ if(k !== "base") delete offSt[k]; });
+      offSave(); offPaint(); toast("받은 자료를 지웠습니다");
+    });
+  });
+}
+function viewOffCard(){
+  var h = '<div class="card pad" style="margin-bottom:16px"><h3 style="font-size:calc(17px * var(--fs));margin-bottom:4px">오프라인에서 쓰기</h3>';
+  if(!OFF_OK) return h + '<p class="note">'+(location.protocol === "file:" ? '파일로 열었을 때는 자료가 이미 이 기기에 있어 따로 받을 것이 없습니다.' : '이 브라우저는 자료를 받아 두는 기능을 지원하지 않습니다.')+'</p></div>';
+  h += '<p class="note" style="margin-bottom:8px">받아 둔 자료는 인터넷 없이 열립니다. 동영상 강의와 드라이브 슬라이드는 인터넷 연결이 필요합니다.</p>'+(offMsg ? '<p class="note" style="color:var(--bad)">'+esc(offMsg)+'</p>' : '')+'<div class="rows">';
+  h += OFF_PACKS.map(function(p){
+    var s = offSt[p.id], on = offJob && offJob.id === p.id, dis = offJob ? ' disabled' : '';
+    return '<div class="resume-row off-row"><div><strong>'+esc(p.name)+'</strong><div class="note"'+(on ? ' id="offTxt"' : '')+'>'+(on ? offJobTxt() : p.mb+'MB'+(s && s.part ? ' · 받다가 멈춤' : ''))+'</div>'+
+      (on ? '<div class="meter-track"><i class="meter-fill" id="offBarI" style="width:'+pct(offJob.k, offJob.n)+'%"></i></div>' : '')+'</div><div class="btn-row">'+
+      (on ? '<button class="btn btn-sm" data-act="offstop">멈추기</button>' :
+       p.id === "base" ? '<span class="chip'+(s && s.at ? ' chip-ok">저장됨' : '">준비 중')+'</span>' :
+       s && s.at ? '<span class="chip chip-ok">저장됨</span><button class="btn btn-sm" data-act="offdel" data-id="'+p.id+'"'+dis+'>지우기</button>' :
+       '<button class="btn btn-sm" data-act="offget" data-id="'+p.id+'"'+dis+'>'+(s ? '이어서 받기' : '받기')+'</button>'+(s ? '<button class="btn btn-sm" data-act="offdel" data-id="'+p.id+'"'+dis+'>지우기</button>' : ''))+'</div></div>';
+  }).join("")+'</div>';
+  if(!offJob && Object.keys(offSt).some(function(k){ return k !== "base"; })) h += '<div class="btn-row" style="margin-top:14px"><button class="btn" data-act="offclear">받은 자료 모두 지우기</button></div>';
+  return h + '</div>';
+}
+function offJobTxt(){ return "받는 중 · "+offJob.n+"개 중 "+offJob.k+"개"; }
+function offPaintJob(){ var a = $("#offTxt"), b = $("#offBarI"); if(a) a.textContent = offJobTxt(); if(b) b.style.width = pct(offJob.k, offJob.n)+"%"; }
+function offPaint(){ var el = $("#offCard"); if(el) el.innerHTML = viewOffCard(); offUi(); }
+/* 맨 위의 상태 — PC 는 글자, 끊겼을 때는 모든 화면에 띠 */
+function offUi(){
+  var tag = $("#netTag"), bar = $("#offBar"), off = offNow(), ready = !!(offSt.base && offSt.base.at);
+  if(tag){ tag.hidden = off || !ready; tag.textContent = "오프라인 준비됨"; }
+  if(bar){ bar.hidden = !off; bar.textContent = "인터넷이 끊겼습니다. 받아 둔 자료로 계속 학습할 수 있습니다" + (syncOn() ? " · 기록은 연결되면 동기화합니다" : ""); }
+}
+/* 못 읽은 것을 다시 읽을 수 있게 */
+function retryLoads(){ NOTE_FAIL = {}; DM_FAIL = VD_FAIL = SD_FAIL = SD_LIBFAIL = false; }
+window.addEventListener("offline", offUi);
+window.addEventListener("online", function(){
+  offUi(); retryLoads(); fillBanks();
+  if(isNoteView(view.name) || isDmView(view.name) || isVdView(view.name) || isSdView(view.name)) refreshView();
+  if(syncOn() && sync.auto && sync.dirty) syncNow(true);
+});
+/* 앱을 띄운 뒤 — sw.js 를 켜고, 기본 자료를 받아 두고, 받은 자료는 하루에 한 번 새 원고가 있는지 확인한다 */
+function offStart(){
+  offUi();
+  if(!OFF_OK) return;
+  var l = document.createElement("link"); l.rel = "manifest"; l.href = "manifest.webmanifest"; document.head.appendChild(l);
+  navigator.serviceWorker.register("sw.js").then(function(){ return navigator.serviceWorker.ready; }).then(function(){
+    /* 브라우저가 저장소를 비웠으면 표시도 지운다 */
+    return Promise.all(OFF_PACKS.map(function(p){
+      return offSt[p.id] && offCache(p.id).then(function(c){ return c.match(offUrl(p.js[0])); }).then(function(r){ if(!r) delete offSt[p.id]; });
+    }));
+  }).then(function(){
+    offSave(); offUi();
+    if(offNow()) return;
+    offFonts();
+    var old = OFF_PACKS.filter(function(p){ var s = offSt[p.id]; return p.id === "base" ? !s || !s.at || Date.now()-s.at > OFF_DAY : s && s.at && Date.now()-s.at > OFF_DAY; });
+    return old.reduce(function(q, p){
+      return q.then(function(){ return offJob ? null : offFetch(p, undefined, function(){}).then(function(){ offSt[p.id] = { at:Date.now() }; offSave(); offPaint(); }); });
+    }, Promise.resolve());
+  }).catch(function(){ offUi(); });
+}
+/* 첫 방문에는 sw.js 가 켜지기 전에 글꼴을 받아 버린다. 이미 쓴 글꼴 파일을 한 번 더 요청해 담아 둔다(브라우저가 갖고 있어 다시 받지 않는다) */
+function offFonts(){
+  if(!window.performance || !performance.getEntriesByType) return;
+  caches.open("dapath-font").then(function(c){
+    performance.getEntriesByType("resource").forEach(function(r){
+      if(!/^https:\/\/(cdn\.jsdelivr\.net|fonts\.(googleapis|gstatic)\.com)\//.test(r.name)) return;
+      c.match(r.name).then(function(hit){ if(!hit) return fetch(r.name, { mode:"cors", credentials:"omit" }).then(function(x){ if(x.ok) return c.put(r.name, x); }); }).catch(function(){});
+    });
+  });
+}
+
 /* ─────────── 브랜드 ───────────
    서비스 이름은 DAPath 로 고정이다. 문제은행 규모(문항·세트·과목)는 문제은행 사이드바 머리에 보인다 */
 function applyBrand(){ document.title = "DAPath"; }
@@ -7069,6 +7314,9 @@ bootBank(function(){
     render();
   }
   if(syncOn() && sync.auto) syncNow(true);
+  offStart();
+  /* 큰 묶음은 첫 화면이 자리 잡은 뒤에. 데이터 절약을 켠 기기에서는 고를 때 읽는다 */
+  if(!(navigator.connection && navigator.connection.saveData)) setTimeout(fillBanks, 1200);
 });
 };
 </script>

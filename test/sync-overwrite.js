@@ -33,7 +33,7 @@ function makeDevice(name) {
     writeState: () => { ctx.localStorage.setItem(ctx.KEY, JSON.stringify(ctx.S)); },
     saveSync: () => {}, syncOn: () => true,
     liveSessions: () => [], overall: () => ({ seen: 0 }), wrongIds: () => [], bookmarkIds: () => [],
-    fmtDate: () => '', firstUnsolved: () => 0, msgs: [],
+    fmtDate: () => '', offNow: () => false, firstUnsolved: () => 0, msgs: [],
     /* 읽기와 쓰기를 따로 세워 "동시에 올리는" 상황을 만든다 */
     gistRead: (ok) => ok(ctx.pinned !== undefined ? ctx.pinned : gist.text),
     ghReq: (m, p, body, ok) => { gist.text = body.files['dap-progress.json'].content; ok(); },
