@@ -1988,8 +1988,12 @@ function modeOf(v){
 function go(name, opt, fromHistory){
   if(view && !/^(quiz|result|settings)$/.test(view.name)) lastView[curMode] = view;
   var ed = isNoteView(name) ? ((opt && opt.ed) || (curMode === "n2013" ? "2013" : "2020")) : "";
+  var prev = view;
   view = Object.assign({ name:name }, opt||{});
   if(ed) view.ed = ed;
+  /* 모아보기는 보던 절과 그 자리를 기억해 두었다가 돌아간다(nhlBack) */
+  if(name === "nhl" && !view.back && prev && prev.ed === ed)
+    view.back = prev.name === "note" ? { ch:prev.ch, c:prev.c, s:prev.s, y:window.scrollY } : prev.name === "nhl" ? prev.back : null;
   curMode = modeOf(view) || curMode;
   catLast[catOf(curMode).id] = curMode;
   if(name!=="quiz" && timerH){ clearInterval(timerH); timerH=null; }
@@ -1998,7 +2002,8 @@ function go(name, opt, fromHistory){
   if(!fromHistory) syncHash();
   render();
   railOpen(false);
-  window.scrollTo(0,0);
+  window.scrollTo(0, view.y || 0);
+  delete view.y;
   if(view.h) setTimeout(function(){ scrollToNote(view.h); }, 30);
 }
 
@@ -4910,12 +4915,18 @@ document.addEventListener("keydown", function(e){
 });
 
 /* ---- 모아보기 ---- */
+/* 들어오기 전에 보던 절의 그 자리로. 주소로 바로 열었거나 목록에서 왔으면 전체 목록으로 */
+function nhlBack(){
+  var b = view.back;
+  if(b) go("note", { ed:view.ed, ch:b.ch, c:b.c, s:b.s, y:b.y }); else go("notes", { ed:view.ed });
+}
 function viewNoteMarks(){
   var E = noteEd(), fc = view.hc || "", hide = !!S.settings.hlHide;
   var all = hlLive().filter(function(h){ return hlEdOf(h.k) === E.id; });
   var h = '<div class="page-head"><div><div class="eyebrow">'+esc(E.title)+'</div><h1 class="page-title">형광펜 모아보기</h1>'+
     '<p class="page-desc">'+esc(E.title)+'에서 칠한 글자를 과목 → 절 순서로 모았습니다. [위치로]를 누르면 본문의 그 자리로 갑니다. '+
-    '[가리기]를 켜면 칠한 글자가 가려져 암기 확인용 카드가 되고, 누르면 보입니다.</p></div></div>';
+    '[가리기]를 켜면 칠한 글자가 가려져 암기 확인용 카드가 되고, 누르면 보입니다.</p></div>'+
+    '<div class="btn-row"><button class="btn btn-lg btn-primary" data-act="nhlback">← '+(view.back ? view.back.c+'장 '+view.back.s+'절로 돌아가기' : '전체 목록으로')+'</button></div></div>';
   if(!all.length) return h + '<div class="card"><div class="empty"><b>아직 칠한 형광펜이 없습니다</b>절 화면에서 글자를 선택하면 색을 고르는 막대가 나옵니다.</div></div>';
   var cnt = {};
   all.forEach(function(x){ cnt[x.c] = (cnt[x.c]||0) + 1; });
@@ -4923,7 +4934,8 @@ function viewNoteMarks(){
       return '<button class="chip'+(fc === c.id ? ' chip-accent' : '')+'" data-act="hlfilter" data-c="'+c.id+'">'+
         (c.id ? '<i class="hl-sw hl-'+c.id+'"></i>' : '')+esc(c.name)+' '+(c.id ? (cnt[c.id]||0) : all.length)+'</button>';
     }).join("")+'<span style="flex:1"></span>'+
-    '<button class="btn btn-sm'+(hide ? ' btn-primary' : '')+'" data-act="hlhide" aria-pressed="'+hide+'">가리기</button></div>';
+    '<button class="btn btn-sm'+(hide ? ' btn-primary' : '')+'" data-act="hlhide" aria-pressed="'+hide+'">가리기</button>'+
+    '<button class="btn btn-sm btn-primary" data-act="nhlback" aria-pressed="true" title="모아보기를 끄고 보던 화면으로">모아보기</button></div>';
   /* 절 키 → 과목·장·절 */
   var groups = {}, chs = {};
   all.forEach(function(x){
@@ -5959,7 +5971,10 @@ document.addEventListener("click", function(ev){
     case "rail": railOpen(true); break;
     case "mode": {
       var md = t.getAttribute("data-mode");
-      if(md === curMode && view.name !== "settings") break;
+      if(md === curMode && view.name !== "settings"){
+        if(view.name === "nhl" || view.name === "nsearch") go("notes", { ed:view.ed });
+        break;
+      }
       var lv = lastView[md];
       go(lv.name, lv);
       break;
@@ -6127,6 +6142,7 @@ document.addEventListener("click", function(ev){
     case "hlclose": hlHideUi(); break;
     case "hlhide": S.settings.hlHide = !S.settings.hlHide; sdShown = {}; save(); hlRerender(); break;
     case "hlonly": S.settings.hlOnly = !S.settings.hlOnly; save(); hlRerender(); break;
+    case "nhlback": nhlBack(); break;
     case "hlfilter": view.hc = t.getAttribute("data-c") || ""; render(); break;
     case "resume": resumeSession(t.getAttribute("data-key")); break;
     case "restart": {
